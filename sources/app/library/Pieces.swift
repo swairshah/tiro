@@ -1,0 +1,271 @@
+import ImageIO
+import SwiftUI
+import TiroCore
+
+/// A site's initial on a tile of its own colour, or the app's icon.
+struct PlaceIcon: View {
+    let kind: NoteSource.Kind
+    let name: String
+    var host: String?
+    var bundle: String?
+    var size: CGFloat = 16
+
+    init(source: NoteSource, size: CGFloat = 16) {
+        kind = source.kind
+        name = source.place
+        host = source.host
+        bundle = source.bundle
+        self.size = size
+    }
+
+    init(place: Place, size: CGFloat = 16) {
+        kind = place.kind
+        name = place.name
+        host = place.host
+        bundle = place.bundle
+        self.size = size
+    }
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .web:
+                Tile(text: initial, hue: hue, size: size)
+            case .app:
+                if let icon = AppIcons.icon(bundle: bundle) { Image(nsImage: icon).resizable().interpolation(.high) } else { Tile(text: initial, hue: hue, size: size) }
+            case .desktop:
+                Image(systemName: "desktopcomputer").font(.system(size: size * 0.75, weight: .medium)).foregroundStyle(Ink.secondary)
+            case .manual:
+                DropMarkShape().fill(Ink.well).padding(size * 0.08)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+
+    private var initial: String { String((name.first { $0.isLetter || $0.isNumber }) ?? "•").uppercased() }
+
+    /// Always the same for the same place.
+    private var hue: Double {
+        var hash: UInt64 = 5381
+        for byte in (host ?? name).utf8 { hash = hash &* 33 &+ UInt64(byte) }
+        return Double(hash % 360) / 360
+    }
+
+    private struct Tile: View {
+        let text: String
+        let hue: Double
+        let size: CGFloat
+
+        var body: some View {
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(Color(hue: hue, saturation: 0.17, brightness: 0.95))
+                .overlay(Text(text).font(.system(size: size * 0.6, weight: .bold, design: .rounded)).foregroundStyle(Color(hue: hue, saturation: 0.55, brightness: 0.48)))
+        }
+    }
+}
+
+/// The mark as a flat shape, eyes cut out.
+struct DropMarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let body = DropMark.path(DropMark.body(), fitting: rect)
+        let t = DropMark.transform(fitting: rect)
+        var transform = t
+        let eyes = DropMark.eyes().copy(using: &transform) ?? DropMark.eyes()
+        return Path(body.subtracting(eyes))
+    }
+}
+
+/// Pictures read off the main thread at the size they're shown, and kept a while.
+@MainActor
+final class Thumbnails {
+    static let shared = Thumbnails()
+    private let cache = NSCache<NSString, NSImage>()
+
+    init() { cache.totalCostLimit = 160_000_000 }
+
+    func cached(_ url: URL, _ pixels: Int) -> NSImage? { cache.object(forKey: "\(pixels) \(url.path)" as NSString) }
+
+    func load(_ url: URL, _ pixels: Int) async -> NSImage? {
+        if let hit = cached(url, pixels) { return hit }
+        let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
+                kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true,
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        guard let image else { return nil }
+        let result = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+        cache.setObject(result, forKey: "\(pixels) \(url.path)" as NSString, cost: image.width * image.height * 4)
+        return result
+    }
+}
+
+/// A picture from a note's folder.
+struct Picture<Content: View>: View {
+    let url: URL
+    let pixels: Int
+    @ViewBuilder let content: (NSImage) -> Content
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image = image ?? Thumbnails.shared.cached(url, pixels) { content(image) } else { Color.clear }
+        }
+        .task(id: url) {
+            // The note may be saved a moment before its picture is.
+            for wait in [0, 250, 800, 2000] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                if let loaded = await Thumbnails.shared.load(url, pixels) {
+                    withAnimation(.easeOut(duration: 0.18)) { image = loaded }
+                    return
+                }
+            }
+        }
+    }
+}
+
+/// A page's picture as a sheet: the top of it, cropped to a steady shape.
+struct SheetThumb: View {
+    let url: URL
+    var size = CGSize(width: 132, height: 86)
+    var tilt: Double = 0
+
+    var body: some View {
+        Picture(url: url, pixels: Int(max(size.width, size.height) * 2.4)) { image in
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .sheet(radius: size.width > 90 ? 8 : 5, edge: size.width > 90 ? 2.5 : 2, lift: size.width > 90 ? 0.8 : 0.5)
+        }
+        .frame(width: size.width, height: size.height)
+        .rotationEffect(.degrees(tilt))
+    }
+}
+
+/// A few lines of Markdown as text: emphasis shown, tags coloured, found words marked.
+struct NoteText: View {
+    let text: String
+    var found: [String] = []
+    var size: CGFloat = 14.5
+    var lines: Int?
+
+    var body: some View {
+        Text(styled).font(.system(size: size)).lineSpacing(3).foregroundStyle(Ink.primary).lineLimit(lines).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var styled: AttributedString {
+        // Headings and lists keep their words; the markers go.
+        let tidy = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
+            var line = String(line)
+            line = line.replacingOccurrences(of: #"^\s*#{1,6}\s+(.*)$"#, with: "**$1**", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"^(\s*)[-*+]\s+\[ \]\s+"#, with: "$1○ ", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"^(\s*)[-*+]\s+\[[xX]\]\s+"#, with: "$1● ", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"^(\s*)[-*+]\s+"#, with: "$1• ", options: .regularExpression)
+            return line
+        }.joined(separator: "\n").trimmingCharacters(in: .newlines)
+        var out = (try? AttributedString(markdown: tidy, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(tidy)
+        let plain = String(out.characters)
+        for range in Tags.ranges(in: plain) {
+            if let r = Range(range, in: plain), let a = Range(r, in: out) { out[a].foregroundColor = Ink.accent }
+        }
+        Self.mark(&out, found)
+        return out
+    }
+
+    static func mark(_ text: inout AttributedString, _ words: [String]) {
+        let plain = String(text.characters)
+        for word in words where word.count > 1 {
+            var from = plain.startIndex
+            while let r = plain.range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: from..<plain.endIndex) {
+                if let a = Range(r, in: text) { text[a].backgroundColor = Found.color }
+                from = r.upperBound
+            }
+        }
+    }
+}
+
+enum Found {
+    static let color = Color(red: 1.0, green: 0.93, blue: 0.62)
+}
+
+/// Where a search found its words, when that wasn't in the note itself.
+struct SnippetText: View {
+    let hit: Hit
+
+    var body: some View {
+        if let snippet = hit.snippet, let label {
+            (Text(label + "  ").foregroundStyle(Ink.faint) + Text(styled(snippet)).foregroundStyle(Ink.secondary))
+                .font(.system(size: 12.5))
+                .lineSpacing(2)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var label: String? {
+        switch hit.field {
+        case .page: return "on the page"
+        case .screen: return "on screen"
+        case .title: return "in the title"
+        case .place, .note, .quote, nil: return nil
+        }
+    }
+
+    private func styled(_ snippet: Snippet) -> AttributedString {
+        snippet.runs.reduce(into: AttributedString()) { out, run in
+            var part = AttributedString(run.text)
+            if run.matched { part.backgroundColor = Found.color; part.foregroundColor = Ink.primary }
+            out += part
+        }
+    }
+}
+
+struct TagChip: View {
+    let tag: String
+    var selected = false
+    var count: Int?
+    var action: (() -> Void)?
+    @State private var hovering = false
+
+    var body: some View {
+        Button { action?() } label: {
+            HStack(spacing: 4) {
+                Text("#\(tag)")
+                if let count { Text("\(count)").foregroundStyle(selected ? .white.opacity(0.7) : Ink.faint).monospacedDigit() }
+            }
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(selected ? Color.white : Ink.secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(selected ? Ink.well : (hovering && action != nil ? Color(white: 0.90) : Ink.fill)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(Press())
+        .disabled(action == nil)
+        .onHover { hovering = $0 }
+    }
+}
+
+/// Tiro, and a line, where there would be notes.
+struct Nothing: View {
+    let title: String
+    let line: String
+    var keys: [String] = []
+    var mood: DropView.Mood = .awake
+
+    var body: some View {
+        VStack(spacing: 0) {
+            WatchingDrop(size: 64, mood: mood)
+            Text(title).font(.system(size: 16, weight: .semibold)).tracking(-0.2).foregroundStyle(Ink.primary).padding(.top, 18)
+            Text(line).font(.system(size: 13)).lineSpacing(2).multilineTextAlignment(.center).foregroundStyle(Ink.secondary).padding(.top, 5).frame(maxWidth: 320)
+            if !keys.isEmpty { KeyChips(keys: keys).padding(.top, 16) }
+        }
+        .padding(.bottom, 60)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
