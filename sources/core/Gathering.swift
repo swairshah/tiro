@@ -27,8 +27,10 @@ public struct Gathering<Item: Identifiable> {
     public var isEmpty: Bool { items.isEmpty && isBlank }
     public var canPutBack: Bool { undone != nil }
 
-    public mutating func add(_ item: Item) {
-        items.append(item)
+    /// `at`: where among the items it goes, when it belongs earlier than the end (say, words that
+    /// were being said while other things were picked up).
+    public mutating func add(_ item: Item, at index: Int? = nil) {
+        items.insert(item, at: min(max(index ?? items.count, 0), items.count))
         history.append(.added(item.id))
         typing = false
         undone = nil

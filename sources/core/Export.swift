@@ -8,6 +8,8 @@ public enum Export {
         /// Added to the note after it was started.
         struct Piece: Encodable {
             let at: String; let place: String; let title: String?; let url: String?; let link: String?; let quote: String?; let images: [String]; let facts: [String: String]?
+            /// Words said aloud at this point.
+            let said: String?
         }
 
         let id: String
@@ -49,7 +51,7 @@ public enum Export {
         let pieces = note.pieces.map { piece in
             Record.Piece(at: iso(piece.at), place: piece.source.place, title: piece.source.reading, url: piece.source.url,
                          link: piece.source.url.map { Page.link($0, to: piece.quote) }, quote: piece.quote,
-                         images: piece.images.map { folder.appendingPathComponent($0).path }, facts: dictionary(piece.source.facts))
+                         images: piece.images.map { folder.appendingPathComponent($0).path }, facts: dictionary(piece.source.facts), said: piece.said)
         }
         return Record(
             id: note.id, createdAt: iso(note.createdAt), updatedAt: iso(note.updatedAt), day: When.dayName(note.createdAt),
@@ -83,7 +85,17 @@ public enum Export {
         let s = note.source
         var out = ["\(heading) \(time(note.createdAt)) · \(s.place) (\(note.id))"]
         if !note.isBlank { out.append(note.text.trimmingCharacters(in: .newlines)) }
-        if let quote = note.quote { out.append(quote.components(separatedBy: "\n").map { "> \($0)" }.joined(separator: "\n")) }
+        let sections = Timeline.of(note), folder = library.folder(for: note)
+        func entries(_ section: Timeline.Section) -> [String] {
+            section.entries.map { entry in
+                switch entry {
+                case .quote(let quote): return quote.components(separatedBy: "\n").map { "> \($0)" }.joined(separator: "\n")
+                case .image(let name): return "- Image: \(folder.appendingPathComponent(name).path)"
+                case .said(let words): return "Said: \(words)"
+                }
+            }
+        }
+        if let first = sections.first { out += entries(first) }
         var facts: [String] = []
         if let url = s.url {
             facts.append("- Page: [\((s.reading ?? url).replacingOccurrences(of: "\n", with: " "))](<\(Page.link(url, to: note.quote))>)")
@@ -97,20 +109,19 @@ public enum Export {
         if let published = s.published { facts.append("- Published: \(published)") }
         if s.kind == .web, let app = s.app { facts.append("- App: \(app)") }
         if !note.tags.isEmpty { facts.append("- Tags: " + note.tags.map { "#\($0)" }.joined(separator: " ")) }
-        let later = Set(note.pieces.flatMap(\.images))
-        for image in library.imageURLs(of: note) where !later.contains(image.lastPathComponent) { facts.append("- Screenshot: \(image.path)") }
+        for shot in sections.first?.pageShots ?? [] { facts.append("- Screenshot: \(folder.appendingPathComponent(shot).path)") }
         if !facts.isEmpty { out.append(facts.joined(separator: "\n")) }
-        let folder = library.folder(for: note)
-        for piece in note.pieces {
-            var lines = ["Added \(time(piece.at)) · \(piece.source.place)"]
-            if let quote = piece.quote { lines.append(quote.components(separatedBy: "\n").map { "> \($0)" }.joined(separator: "\n")) }
+        for section in sections.dropFirst() {
+            let source = section.source
+            var lines = ["Then \(time(section.at)) · \(source.place)"]
             var facts: [String] = []
-            if let url = piece.source.url { facts.append("- Page: [\((piece.source.reading ?? url).replacingOccurrences(of: "\n", with: " "))](<\(Page.link(url, to: piece.quote))>)") }
-            else if let reading = piece.source.reading { facts.append("- Window: \(reading)") }
-            for fact in piece.source.facts ?? [] { facts.append("- \(fact.label): \(fact.value)") }
-            for image in piece.images { facts.append("- Screenshot: \(folder.appendingPathComponent(image).path)") }
+            let quote = section.entries.lazy.compactMap { if case .quote(let q) = $0 { q } else { nil } }.first
+            if let url = source.url { facts.append("- Page: [\((source.reading ?? url).replacingOccurrences(of: "\n", with: " "))](<\(Page.link(url, to: quote))>)") }
+            else if let reading = source.reading { facts.append("- Window: \(reading)") }
+            for fact in source.facts ?? [] { facts.append("- \(fact.label): \(fact.value)") }
+            for shot in section.pageShots { facts.append("- Screenshot: \(folder.appendingPathComponent(shot).path)") }
             if !facts.isEmpty { lines.append(facts.joined(separator: "\n")) }
-            out.append(lines.joined(separator: "\n\n"))
+            out.append((lines + entries(section)).joined(separator: "\n\n"))
         }
         if page, let text = library.pageText(of: note) ?? library.screenText(of: note) {
             out.append("\(heading)# Page text\n\n\(text)")

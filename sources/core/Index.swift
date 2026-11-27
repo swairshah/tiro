@@ -3,7 +3,7 @@ import SQLite3
 
 /// A note found by a search, and the bit of it that matched.
 public struct Hit: Sendable, Equatable {
-    public enum Field: String, Sendable, Codable { case note, quote, title, place, page, screen }
+    public enum Field: String, Sendable, Codable { case note, quote, title, place, page, screen, picture }
 
     public var note: Note
     /// Where the words were found; nil when only filters were given.
@@ -57,7 +57,7 @@ public struct Place: Identifiable, Sendable, Equatable {
 public final class Index {
     private let library: Library
     private var db: OpaquePointer?
-    private static let version = 5
+    private static let version = 7
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     public struct Failure: Error, LocalizedError {
@@ -116,7 +116,7 @@ public final class Index {
         try run("CREATE INDEX IF NOT EXISTS sources_page ON sources (page)")
         try run("""
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(
-                id UNINDEXED, note, quote, title, place, page, screen,
+                id UNINDEXED, note, quote, title, place, page, screen, pictures,
                 tokenize = 'porter unicode61 remove_diacritics 2', prefix = '2 3')
             """)
     }
@@ -166,7 +166,7 @@ public final class Index {
             return "\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec).\(info.st_size)"
         }
         let note = part(NoteFile.name)
-        return note == "-" ? nil : [note, part(NoteFile.pageText), part(NoteFile.screenText)].joined(separator: "|")
+        return note == "-" ? nil : [note, part(NoteFile.pageText), part(NoteFile.screenText), part(NoteFile.pictureText)].joined(separator: "|")
     }
 
     private func remove(_ id: String) throws {
@@ -177,12 +177,12 @@ public final class Index {
 
     private func insert(_ note: Note, folder: URL, path: String, stamp: String) throws {
         func text(_ name: String) -> String { (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? "" }
-        let page = text(NoteFile.pageText), screen = text(NoteFile.screenText)
+        let page = text(NoteFile.pageText), screen = text(NoteFile.screenText), pictures = text(NoteFile.pictureText)
         try remove(note.id)
         let json = String(decoding: try JSONEncoder().encode(note), as: UTF8.self)
         try run("INSERT OR REPLACE INTO notes VALUES (?,?,?,?,?,?,?,?,?,?)", [
             note.id, path, stamp, json, note.createdAt.timeIntervalSince1970, " " + note.tags.joined(separator: " ") + " ",
-            note.isBlank ? 1 : 0, note.quotes.isEmpty ? 0 : 1, note.images.count, page.isEmpty ? 0 : 1,
+            note.isBlank && note.said.isEmpty ? 1 : 0, note.quotes.isEmpty ? 0 : 1, note.images.count, page.isEmpty ? 0 : 1,
         ])
         var titles: [String] = [], places: [String] = []
         for s in note.sources {
@@ -193,8 +193,8 @@ public final class Index {
             for place in [s.site, s.host, s.app, s.url].compactMap({ $0 }) where !places.contains(place) { places.append(place) }
         }
         let title = titles.joined(separator: " · "), place = (places + note.extraTags).joined(separator: " ")
-        try run("INSERT INTO words (id, note, quote, title, place, page, screen) VALUES (?,?,?,?,?,?,?)", [
-            note.id, note.text, note.quotes.joined(separator: "\n"), title, place, page, screen,
+        try run("INSERT INTO words (id, note, quote, title, place, page, screen, pictures) VALUES (?,?,?,?,?,?,?,?)", [
+            note.id, note.words, note.quotes.joined(separator: "\n"), title, place, page, screen, pictures,
         ])
     }
 
@@ -220,20 +220,21 @@ public final class Index {
             let sql = "SELECT json FROM notes" + (conditions.isEmpty ? "" : " WHERE " + conditions.joined(separator: " AND ")) + " ORDER BY created DESC LIMIT ?"
             return try notes(sql, values + [limit]).map { Hit(note: $0) }
         }
-        let fields: [(Int, Hit.Field)] = [(1, .note), (2, .quote), (3, .title), (4, .place), (5, .page), (6, .screen)]
+        let fields: [(Int, Hit.Field)] = [(1, .note), (2, .quote), (7, .picture), (3, .title), (4, .place), (5, .page), (6, .screen)]
         let snippets = fields.map { "snippet(words, \($0.0), char(2), char(3), '…', 22)" }.joined(separator: ", ")
         // A page can repeat a word fifty times; what you wrote about it once still comes first.
         let sql = """
             SELECT notes.json, \(snippets) FROM words JOIN notes ON notes.id = words.id
             WHERE words MATCH ?\(conditions.map { " AND " + $0 }.joined())
-            ORDER BY bm25(words, 0, 10, 8, 6, 4, 0.05, 0.04), notes.created DESC LIMIT ?
+            ORDER BY bm25(words, 0, 10, 8, 6, 4, 0.05, 0.04, 7), notes.created DESC LIMIT ?
             """
         var hits: [Hit] = []
         try self.query(sql, [match] + values + [limit]) { row in
             guard let note = Self.decode(row.text(0)) else { return }
             var hit = Hit(note: note)
-            for (column, field) in fields {
-                let marked = row.text(column)
+            // The snippets follow the note in the row, in the order of `fields`.
+            for (i, (_, field)) in fields.enumerated() {
+                let marked = row.text(i + 1)
                 guard marked.contains(Snippet.open) else { continue }
                 hit.field = field
                 hit.snippet = Snippet(marked: marked)

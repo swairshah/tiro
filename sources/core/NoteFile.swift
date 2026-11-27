@@ -24,8 +24,12 @@ public enum NoteFile {
     public static let name = "note.md"
     /// The text of the page the note was taken on.
     public static let pageText = "page.txt"
-    /// The words read off the screenshot.
+    /// The words read off the pictures of whole pages.
     public static let screenText = "screen.txt"
+    /// The words read off the pictures picked out (clips, images on a page, screenshots taken while talking).
+    public static let pictureText = "pictures.txt"
+    /// The article on the page, cleaned up for reading (HTML).
+    public static let pageHTML = "page.html"
 
     static let marker = "<!-- tiro: everything below is generated -->"
 
@@ -55,15 +59,24 @@ public enum NoteFile {
         lines.append("---")
 
         var out = lines.joined(separator: "\n") + "\n\n" + note.text
+        // In the order it happened: each page once, then what was highlighted, pictured and said there.
         var extras: [String] = []
-        func section(_ source: NoteSource, _ quote: String?, _ images: [String]) {
-            if let quote, !quote.isEmpty { extras.append(quote.components(separatedBy: "\n").map { "> \($0)" }.joined(separator: "\n")) }
-            if let url = source.url { extras.append("[\(escape(source.reading ?? url))](<\(url)>)") }
-            for image in images { extras.append("![](\(image))") }
+        for section in Timeline.of(note) {
+            let source = section.source
+            if let url = source.url {
+                extras.append("[\(escape(source.reading ?? url))](<\(url)>)")
+            } else if let reading = source.reading {
+                extras.append("*\(escape(source.place)) · \(escape(reading))*")
+            }
+            for shot in section.pageShots { extras.append("![](\(shot))") }
+            for entry in section.entries {
+                switch entry {
+                case .quote(let quote): extras.append(quote.components(separatedBy: "\n").map { "> \($0)" }.joined(separator: "\n"))
+                case .image(let image): extras.append("![](\(image))")
+                case .said(let words): extras.append(words)
+                }
+            }
         }
-        let later = Set(note.pieces.flatMap(\.images))
-        section(s, note.quote, note.images.filter { !later.contains($0) })
-        for piece in note.pieces { section(piece.source, piece.quote, piece.images) }
         if !extras.isEmpty {
             out += "\n\n" + marker + "\n\n" + extras.joined(separator: "\n\n") + "\n"
         }

@@ -58,7 +58,8 @@ public struct NoteSource: Codable, Equatable, Sendable {
     /// Short name of the place: "arXiv", "Xcode", "Desktop".
     public var place: String {
         switch kind {
-        case .web: return site ?? host ?? app ?? "Web"
+        // Notes from before Tiro called it Twitter again.
+        case .web: return Page.isTwitter(host: host) ? "Twitter" : site ?? host ?? app ?? "Web"
         case .app: return app ?? "App"
         case .desktop: return "Desktop"
         case .manual: return "Written in Tiro"
@@ -68,7 +69,9 @@ public struct NoteSource: Codable, Equatable, Sendable {
     /// What was being read: the page or document's title, as best we know it.
     public var reading: String? {
         for candidate in [title, window] {
-            if let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text != place { return text }
+            guard var text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty, text != place else { continue }
+            if Page.isTwitter(host: host) { text = Page.twitter(text).replacingOccurrences(of: #" / X$"#, with: "", options: .regularExpression) }
+            return text
         }
         return subject
     }
@@ -92,12 +95,15 @@ public struct NotePiece: Codable, Equatable, Sendable {
     public var quote: String?
     /// Names of its pictures, which are also among the note's.
     public var images: [String]
+    /// Words said aloud at this point, while looking at `source`.
+    public var said: String?
 
-    public init(at: Date = Date(), source: NoteSource, quote: String? = nil, images: [String] = []) {
+    public init(at: Date = Date(), source: NoteSource, quote: String? = nil, images: [String] = [], said: String? = nil) {
         self.at = at
         self.source = source
         self.quote = quote
         self.images = images
+        self.said = said
     }
 }
 
@@ -136,6 +142,10 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var quotes: [String] { ([quote] + pieces.map(\.quote)).compactMap { $0 } }
     /// Everywhere it was taken, in order.
     public var sources: [NoteSource] { [source] + pieces.map(\.source) }
+    /// Everything said aloud, in order.
+    public var said: [String] { pieces.compactMap(\.said) }
+    /// What was typed and what was said: everything in the note's own words.
+    public var words: String { ([text.trimmingCharacters(in: .whitespacesAndNewlines)] + said).filter { !$0.isEmpty }.joined(separator: "\n\n") }
 
     /// No vowels and no look-alikes, so an id never spells anything or gets misread.
     private static let idAlphabet = Array("bcdfghjkmnpqrstvwxz23456789")
@@ -161,6 +171,7 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
             let plain = Markdown.plain(line)
             return plain.isEmpty ? line : plain
         }
+        if let first = said.first { return first.split(separator: "\n").first.map(String.init) ?? first }
         if let quote, !quote.isEmpty { return "“\(quote.split(separator: "\n").first.map(String.init) ?? quote)”" }
         return source.reading ?? source.place
     }

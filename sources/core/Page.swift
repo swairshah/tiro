@@ -20,7 +20,7 @@ public enum Page {
     private static let sites: [String: String] = [
         "github.com": "GitHub", "gist.github.com": "GitHub Gist", "gitlab.com": "GitLab", "arxiv.org": "arXiv",
         "youtube.com": "YouTube", "youtu.be": "YouTube", "wikipedia.org": "Wikipedia", "news.ycombinator.com": "Hacker News",
-        "x.com": "X", "twitter.com": "X", "bsky.app": "Bluesky", "mastodon.social": "Mastodon", "reddit.com": "Reddit", "old.reddit.com": "Reddit",
+        "x.com": "Twitter", "twitter.com": "Twitter", "mobile.twitter.com": "Twitter", "mobile.x.com": "Twitter", "bsky.app": "Bluesky", "mastodon.social": "Mastodon", "reddit.com": "Reddit", "old.reddit.com": "Reddit",
         "stackoverflow.com": "Stack Overflow", "medium.com": "Medium", "docs.google.com": "Google Docs", "mail.google.com": "Gmail",
         "calendar.google.com": "Google Calendar", "drive.google.com": "Google Drive", "google.com": "Google", "scholar.google.com": "Google Scholar",
         "notion.so": "Notion", "notion.com": "Notion", "linear.app": "Linear", "figma.com": "Figma", "slack.com": "Slack", "app.slack.com": "Slack",
@@ -114,11 +114,36 @@ public enum Page {
             with: "", options: .regularExpression)
         title = title.replacingOccurrences(of: #"^\(\d+\+?\)\s+"#, with: "", options: .regularExpression)
         if let site, !site.isEmpty {
-            let escaped = NSRegularExpression.escapedPattern(for: site)
-            let shorter = title.replacingOccurrences(of: #"\s+[-–—|·•:/]\s+"# + escaped + "$", with: "", options: [.regularExpression, .caseInsensitive])
-            if !shorter.isEmpty { title = shorter }
+            // Twitter's pages still call it X.
+            for name in site == "Twitter" ? [site, "X"] : [site] {
+                let escaped = NSRegularExpression.escapedPattern(for: name)
+                let shorter = title.replacingOccurrences(of: #"\s+[-–—|·•:/]\s+"# + escaped + "$", with: "", options: [.regularExpression, .caseInsensitive])
+                if !shorter.isEmpty { title = shorter }
+            }
+            if site == "Twitter" { title = twitter(title) }
         }
         return title
+    }
+
+    /// "Someone on X: …" as it was: "Someone on Twitter: …".
+    public static func twitter(_ title: String) -> String {
+        title.replacingOccurrences(of: #"\bon X: "#, with: "on Twitter: ", options: .regularExpression)
+    }
+
+    public static func isTwitter(host: String?) -> Bool {
+        guard let host else { return false }
+        return ["x.com", "twitter.com", "mobile.x.com", "mobile.twitter.com"].contains(host)
+    }
+
+    /// "Title - Works in Progress Magazine" on worksinprogress.co: without the site's name, when
+    /// the last part names the site the address is on.
+    public static func withoutSiteName(_ title: String, url: String) -> String {
+        guard let host = host(of: url), let range = title.range(of: #"\s+[-–—|·•]\s+[^-–—|·•]{2,60}$"#, options: [.regularExpression, .backwards]) else { return title }
+        func letters(_ s: some StringProtocol) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+        let name = letters(title[range]), label = letters(host.split(separator: ".").dropLast().last ?? "")
+        guard label.count >= 3, name.contains(label) || label.contains(name) else { return title }
+        let rest = title[..<range.lowerBound]
+        return rest.count >= 8 ? String(rest) : title
     }
 
     private static let tracking: Set<String> = [

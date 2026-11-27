@@ -90,6 +90,8 @@ public struct Library: Sendable {
 
     public func pageText(of note: Note) -> String? { text(NoteFile.pageText, of: note) }
     public func screenText(of note: Note) -> String? { text(NoteFile.screenText, of: note) }
+    public func pictureText(of note: Note) -> String? { text(NoteFile.pictureText, of: note) }
+    public func pageHTML(of note: Note) -> String? { text(NoteFile.pageHTML, of: note) }
 
     private func text(_ name: String, of note: Note) -> String? {
         guard let text = try? String(contentsOf: folder(for: note).appendingPathComponent(name), encoding: .utf8), !text.isEmpty else { return nil }

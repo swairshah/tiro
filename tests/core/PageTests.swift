@@ -10,7 +10,7 @@ import Testing
         ("https://www.arxiv.org/pdf/1706.03762v7.pdf", "arXiv", "arXiv:1706.03762v7"),
         ("https://en.wikipedia.org/wiki/Tironian_notes", "Wikipedia", "Tironian notes"),
         ("https://news.ycombinator.com/item?id=42", "Hacker News", "item 42"),
-        ("https://x.com/karpathy/status/1", "X", "@karpathy"),
+        ("https://x.com/karpathy/status/1", "Twitter", "@karpathy"),
         ("https://old.reddit.com/r/macapps/", "Reddit", "r/macapps"),
         ("https://docs.google.com/spreadsheets/d/1", "Google Sheets", nil),
         ("https://m.youtube.com/watch?v=abc&t=3", "YouTube", "video abc"),
@@ -25,7 +25,8 @@ import Testing
 
     @Test(arguments: [
         ("Attention Is All You Need - Google Chrome - Swair", nil, "Attention Is All You Need"),
-        ("(3) Home / X", "X", "Home"),
+        ("(3) Home / X", "Twitter", "Home"),
+        ("Diogo Almeida on X: \"(KV) Cache\" / X", "Twitter", "Diogo Almeida on Twitter: \"(KV) Cache\""),
         ("Tironian notes - Wikipedia — Zen Browser", "Wikipedia", "Tironian notes"),
         ("Rrrima/fairy-cursor: a cursor · GitHub", "GitHub", "Rrrima/fairy-cursor: a cursor"),
         ("Google Chrome - Wikipedia", "Wikipedia", "Google Chrome"),
@@ -62,5 +63,14 @@ import Testing
         #expect(Privacy.isSecretive(bundle: "com.apple.Passwords"))
         #expect(!Privacy.isSecretive(bundle: "com.google.Chrome"))
         #expect(!Privacy.isSecretive(bundle: nil))
+    }
+}
+
+@Suite struct SiteNameTests {
+    @Test func theSiteNameComesOff() {
+        #expect(Page.withoutSiteName("The greatest architect you’ve never heard of is in Pakistan - Works in Progress Magazine", url: "https://worksinprogress.co/issue/x/")
+                == "The greatest architect you’ve never heard of is in Pakistan")
+        #expect(Page.withoutSiteName("Attention Is All You Need | arXiv", url: "https://arxiv.org/abs/1706.03762") == "Attention Is All You Need")
+        #expect(Page.withoutSiteName("Rust 2024 - Part 2", url: "https://blog.rust-lang.org/x") == "Rust 2024 - Part 2")
     }
 }
