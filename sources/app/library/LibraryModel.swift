@@ -5,12 +5,12 @@ import TiroCore
 /// What the library window shows and why: a day, a month, everything, or whatever a search found.
 @MainActor
 final class LibraryModel: ObservableObject {
-    enum Mode: String, CaseIterable { case day = "Day", month = "Month", all = "All" }
+    enum Mode: String, CaseIterable { case all = "All", day = "Day", month = "Month" }
 
     let keeper: Keeper
     private let calendar = Calendar.current
 
-    @Published var mode: Mode = .day { didSet { if mode != oldValue { reload() } } }
+    @Published var mode: Mode = .all { didSet { if mode != oldValue { reload() } } }
     @Published private(set) var day = Calendar.current.startOfDay(for: Date())
     /// First day of the month the calendars show.
     @Published private(set) var month = Calendar.current.startOfDay(for: Date())
@@ -102,7 +102,12 @@ final class LibraryModel: ObservableObject {
     // MARK: - Going places
 
     func go(to date: Date) {
-        day = calendar.startOfDay(for: date)
+        let target = calendar.startOfDay(for: date)
+        if mode == .day && !isSearching && target == day {
+            mode = .all
+            return
+        }
+        day = target
         month = firstOfMonth(day)
         clearSearch()
         mode = .day
@@ -195,6 +200,7 @@ final class LibraryModel: ObservableObject {
         if enlarged != nil { enlarged = nil }
         else if open != nil { show(nil) }
         else if isSearching { clearSearch() }
+        else if mode != .all { mode = .all }
         else { return false }
         return true
     }

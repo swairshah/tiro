@@ -11,8 +11,7 @@ struct SidebarView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             WindowDragArea().frame(height: 46)
-            SearchField(model: model).padding(.horizontal, 14)
-            MiniCalendar(model: model).padding(.horizontal, 18).padding(.top, 22)
+            MiniCalendar(model: model).padding(.horizontal, 18).padding(.top, 6)
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 22) {
                     if !model.places.isEmpty { placesSection }
@@ -75,60 +74,12 @@ struct SidebarView: View {
     private var footer: some View {
         HStack(spacing: 10) {
             WatchingDrop(size: 26)
-            Text(saying).font(.system(size: 12)).foregroundStyle(Ink.secondary).lineLimit(1)
             Spacer(minLength: 0)
             IconButton(symbol: "gearshape", help: "Settings", action: openSettings)
         }
         .padding(.leading, 18)
         .padding(.trailing, 10)
         .padding(.vertical, 12)
-    }
-
-    private var saying: String {
-        let today = model.counts[When.dayName(Date())] ?? 0
-        switch today {
-        case 0: return model.total == 0 ? "hello!" : "nothing yet today"
-        case 1: return "one note today"
-        default: return "\(today) notes today"
-        }
-    }
-}
-
-private struct SearchField: View {
-    @ObservedObject var model: LibraryModel
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(focused ? Ink.secondary : Ink.faint)
-            TextField("Search", text: $model.searchText)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .focused($focused)
-                .onSubmit { model.move(1) }
-                .onKeyPress(.downArrow) { model.move(1); return .handled }
-                .onKeyPress(.upArrow) { model.move(-1); return .handled }
-                .onKeyPress(.escape) {
-                    if model.searchText.isEmpty { focused = false } else { model.searchText = "" }
-                    return .handled
-                }
-                .help("Words, \"phrases\", -not, site:arxiv.org, app:Xcode, #tag, on:yesterday, since:7d, has:quote")
-            if !model.searchText.isEmpty {
-                IconButton(symbol: "xmark", help: "Clear", size: 18, glyph: 9) { model.searchText = "" }
-            } else if !focused {
-                Text("⌘F").font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.faint)
-            }
-        }
-        .padding(.leading, 10)
-        .padding(.trailing, 8)
-        .frame(height: 32)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(focused ? Color.white : Ink.fill))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Ink.well.opacity(focused ? 0.28 : 0), lineWidth: 1))
-        .contentShape(Rectangle())
-        .onTapGesture { focused = true }
-        .animation(.easeOut(duration: 0.14), value: focused)
-        .onChange(of: model.focusSearch) { focused = true }
-        .onChange(of: model.open?.id) { _, id in if id != nil, model.searchText.isEmpty { focused = false } }
     }
 }
 
@@ -148,7 +99,7 @@ private struct PlaceRow: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Color(white: 0.925) : (hovering ? Color(white: 0.955) : .clear)))
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(selected ? Ink.fillStrong : (hovering ? Ink.fill : .clear)))
             .contentShape(Rectangle())
         }
         .buttonStyle(Press())
@@ -177,7 +128,7 @@ struct MiniCalendar: View {
             }
             .padding(.trailing, -6)
             .padding(.leading, 4)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 3) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
                 ForEach(weekdays.indices, id: \.self) { i in
                     Text(weekdays[i]).font(.system(size: 10, weight: .medium)).foregroundStyle(Ink.faint).frame(height: 16)
                 }
@@ -205,8 +156,8 @@ struct MiniCalendar: View {
                 .foregroundStyle(level >= 3 ? Color.white : (isToday ? Ink.accent : (count > 0 ? Ink.primary : Ink.secondary)))
                 .frame(maxWidth: .infinity)
                 .frame(height: 26)
-                .background(shape.fill(level > 0 ? Ink.wash(level) : (hovered == day ? Color(white: 0.94) : .clear)))
-                .overlay(shape.inset(by: -1.5).stroke(Ink.well, lineWidth: 1.6).opacity(selected ? 1 : 0))
+                .background(shape.fill(level > 0 ? Ink.wash(level) : (hovered == day ? Ink.fill : .clear)))
+                .overlay(shape.strokeBorder(Ink.well, lineWidth: 1.6).opacity(selected ? 1 : 0))
                 .opacity(inMonth ? 1 : 0.32)
                 .contentShape(Rectangle())
         }

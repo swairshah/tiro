@@ -10,6 +10,10 @@ struct StreamView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Header(model: model, compact: compact)
+            MainSearchBar(model: model)
+                .padding(.leading, 32)
+                .padding(.trailing, 24)
+                .padding(.bottom, 14)
             if model.mode == .month && !model.isSearching {
                 MonthView(model: model)
             } else if model.hits.isEmpty {
@@ -19,7 +23,7 @@ struct StreamView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color.white)
+        .background(Ink.page)
     }
 
     private var list: some View {
@@ -28,14 +32,8 @@ struct StreamView: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     if model.mode == .day && !model.isSearching {
                         Timeline(hits: model.hits, model: model, compact: compact)
-                    } else if model.isRanked {
-                        Timeline(hits: model.hits, model: model, compact: compact, dated: true)
                     } else {
-                        ForEach(model.sections, id: \.day) { section in
-                            SectionTitle(day: section.day, model: model)
-                            Timeline(hits: section.hits, model: model, compact: compact)
-                                .padding(.bottom, 18)
-                        }
+                        Timeline(hits: model.hits, model: model, compact: compact, dated: true)
                     }
                 }
                 .padding(.leading, 14)
@@ -54,10 +52,10 @@ struct StreamView: View {
         if model.isSearching {
             Nothing(title: "Nothing found", line: model.searchText.isEmpty ? "No notes here yet." : "Nothing noted about “\(model.searchText)”. Try fewer words.", mood: .wide)
         } else if model.total == 0 {
-            Nothing(title: "Nothing noted yet", line: "While you're reading something, press these together and let go.", keys: Preferences.shared.chord.names)
+            Nothing(title: "Nothing noted yet", line: "", keys: Preferences.shared.chord.names)
         } else {
             Nothing(title: Calendar.current.isDateInToday(model.day) ? "Nothing yet today" : "A quiet day",
-                    line: Calendar.current.isDateInToday(model.day) ? "Press these together on whatever you're reading." : "Nothing was noted on \(DayName.full(model.day)).",
+                    line: Calendar.current.isDateInToday(model.day) ? "" : "Nothing was noted on \(DayName.full(model.day)).",
                     keys: Calendar.current.isDateInToday(model.day) ? Preferences.shared.chord.names : [], mood: .asleep)
         }
     }
@@ -228,7 +226,7 @@ private struct ModeSwitch: View {
                         .frame(height: 24)
                         .background {
                             if mode == option {
-                                Capsule().fill(.white).shadow(color: .black.opacity(0.10), radius: 2.5, y: 1).matchedGeometryEffect(id: "on", in: space)
+                                Capsule().fill(Ink.card).shadow(color: .black.opacity(0.12), radius: 2.5, y: 1).matchedGeometryEffect(id: "on", in: space)
                             }
                         }
                         .contentShape(Capsule())
@@ -239,5 +237,51 @@ private struct ModeSwitch: View {
         .padding(2)
         .background(Capsule().fill(Ink.fill))
         .fixedSize()
+    }
+}
+
+private struct MainSearchBar: View {
+    @ObservedObject var model: LibraryModel
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(focused ? Ink.secondary : Ink.faint)
+            TextField("Search notes, quotes, sites, #tags…", text: $model.searchText)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5))
+                .foregroundStyle(Ink.primary)
+                .focused($focused)
+                .onSubmit { model.move(1) }
+                .onKeyPress(.downArrow) { model.move(1); return .handled }
+                .onKeyPress(.upArrow) { model.move(-1); return .handled }
+                .onKeyPress(.escape) {
+                    if !model.searchText.isEmpty {
+                        model.searchText = ""
+                    } else {
+                        focused = false
+                        _ = model.escape()
+                    }
+                    return .handled
+                }
+                .help("Words, \"phrases\", -not, site:arxiv.org, app:Xcode, #tag, on:yesterday, since:7d, has:quote")
+            if !model.searchText.isEmpty {
+                IconButton(symbol: "xmark", help: "Clear", size: 20, glyph: 9.5) { model.searchText = "" }
+            } else if !focused {
+                Text("⌘F").font(.system(size: 11, weight: .medium)).foregroundStyle(Ink.faint)
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .frame(height: 36)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(focused ? Ink.card : Ink.fill))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Ink.well.opacity(focused ? 0.32 : 0), lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+        .animation(.easeOut(duration: 0.14), value: focused)
+        .onChange(of: model.focusSearch) { focused = true }
+        .onChange(of: model.open?.id) { _, id in if id != nil, model.searchText.isEmpty { focused = false } }
     }
 }
