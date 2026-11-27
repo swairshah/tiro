@@ -119,8 +119,8 @@ struct SettingsView: View {
                     section("With each note") {
                         ToggleRow(title: "Keep a picture of the page", isOn: $preferences.keepPicture)
                         ToggleRow(title: "Keep the page's words", detail: "So a search finds a note by what you were reading. Read on this Mac.", isOn: $preferences.keepText)
-                        ToggleRow(title: "Ask the browser for author and date",
-                                  detail: "Needs “Allow JavaScript from Apple Events” in the browser's Develop menu.", isOn: $preferences.askBrowser)
+                        ToggleRow(title: "Ask the browser for the page",
+                                  detail: "The article as you see it, signed in (X, paywalls), with its author and date. Needs “Allow JavaScript from Apple Events” in the browser's Develop menu.", isOn: $preferences.askBrowser)
                         ToggleRow(title: "Talk into the note with Hearsay",
                                   detail: "While a note is open, hold Hearsay's key (Right Option) and what you say goes into the note, not where you're typing.",
                                   isOn: $preferences.dictateWithHearsay)
@@ -129,7 +129,12 @@ struct SettingsView: View {
                         HStack(alignment: .center) {
                             RowText(title: "Appearance")
                             Spacer(minLength: 12)
-                            AppearancePicker(selection: $preferences.appearance)
+                            Choice(options: Preferences.Appearance.allCases, title: \.rawValue, selection: $preferences.appearance)
+                        }
+                        HStack(alignment: .center) {
+                            RowText(title: "Text size", detail: "Notes and pages in the library.")
+                            Spacer(minLength: 12)
+                            Choice(options: Preferences.TextSize.allCases, title: \.rawValue, selection: $preferences.textSize)
                         }
                         HStack(spacing: 6) {
                             RowText(title: "Notes folder", detail: displayPath(model.keeper.library.root), isPath: true)
@@ -180,15 +185,18 @@ struct SettingsView: View {
     }
 }
 
-private struct AppearancePicker: View {
-    @Binding var selection: Preferences.Appearance
+/// A few choices side by side, the chosen one raised.
+private struct Choice<Option: Hashable>: View {
+    let options: [Option]
+    let title: (Option) -> String
+    @Binding var selection: Option
     @Namespace private var space
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(Preferences.Appearance.allCases, id: \.self) { option in
+            ForEach(options, id: \.self) { option in
                 Button { withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { selection = option } } label: {
-                    Text(option.rawValue)
+                    Text(title(option))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(selection == option ? Ink.primary : Ink.secondary)
                         .padding(.horizontal, 10)

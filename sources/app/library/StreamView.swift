@@ -138,7 +138,7 @@ private struct Timeline: View {
         let seconds = abs(hits[i].note.createdAt.timeIntervalSince(hits[i - 1].note.createdAt))
         guard seconds >= 2 * 3600 else { return nil }
         let hours = Int((seconds / 3600).rounded())
-        return model.mode == .day ? "\(hours) hours later" : "\(hours) hours earlier"
+        return "\(hours) hours earlier"
     }
 }
 

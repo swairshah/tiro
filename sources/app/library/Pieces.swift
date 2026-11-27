@@ -30,7 +30,10 @@ struct PlaceIcon: View {
         Group {
             switch kind {
             case .web:
-                if let host, !host.isEmpty {
+                if Page.isTwitter(host: host), let bird = Self.bird {
+                    // The bird, as it was.
+                    Image(nsImage: bird).resizable().interpolation(.high)
+                } else if let host, !host.isEmpty {
                     SiteFavicon(host: host, size: size) { Tile(text: initial, hue: hue, size: size) }
                 } else {
                     Tile(text: initial, hue: hue, size: size)
@@ -46,6 +49,12 @@ struct PlaceIcon: View {
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
+
+    private static let bird: NSImage? = {
+        let bundled = Bundle.main.url(forResource: "twitter", withExtension: "png", subdirectory: "Icons")
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../resources/icons/twitter.png").standardized
+        return [bundled, here].compactMap { $0 }.lazy.compactMap { NSImage(contentsOf: $0) }.first
+    }()
 
     private var initial: String { String((name.first { $0.isLetter || $0.isNumber }) ?? "•").uppercased() }
 
@@ -319,6 +328,7 @@ struct SnippetText: View {
         switch hit.field {
         case .page: return "on the page"
         case .screen: return "on screen"
+        case .picture: return "in a picture"
         case .title: return "in the title"
         case .place, .note, .quote, nil: return nil
         }

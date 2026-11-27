@@ -5,11 +5,15 @@ import TiroCore
 struct LibraryView: View {
     @ObservedObject var model: LibraryModel
     let openSettings: () -> Void
+    /// The open note's width, as last dragged; 0 until it is.
+    @AppStorage("library.detailWidth") private var chosenWidth: Double = 0
+    @State private var dragFrom: CGFloat?
 
     var body: some View {
         GeometryReader { geo in
             let room = geo.size.width - SidebarView.width
-            let detail = min(460, max(360, room * 0.46))
+            let widest = max(360, room - 260)
+            let detail = chosenWidth > 0 ? min(widest, max(340, chosenWidth)) : min(460, max(360, room * 0.46))
             HStack(spacing: 0) {
                 SidebarView(model: model, openSettings: openSettings)
                 ZStack(alignment: .trailing) {
@@ -20,6 +24,18 @@ struct LibraryView: View {
                         DetailView(note: note, model: model)
                             .id(note.id)
                             .frame(width: detail)
+                            .overlay(alignment: .leading) {
+                                ResizeHandle()
+                                    .offset(x: -9)
+                                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                                        .onChanged { drag in
+                                            let from = dragFrom ?? detail
+                                            dragFrom = from
+                                            chosenWidth = Double(min(widest, max(340, from - drag.translation.width)))
+                                        }
+                                        .onEnded { _ in dragFrom = nil })
+                                    .onTapGesture(count: 2) { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { chosenWidth = 0 } }
+                            }
                             .padding(.vertical, 14)
                             .padding(.trailing, 14)
                             .transition(.move(edge: .trailing).combined(with: .opacity))
@@ -163,5 +179,27 @@ final class LibraryWindow: NSWindow {
         case 53: _ = model.escape()
         default: super.keyDown(with: event)
         }
+    }
+}
+
+/// The open note's left edge: drag to make it wider or narrower, double-click for the usual width.
+private struct ResizeHandle: View {
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack {
+            Capsule()
+                .fill(Ink.faint.opacity(hovering ? 0.7 : 0))
+                .frame(width: 3, height: 44)
+        }
+        .frame(width: 14)
+        .frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            inside ? NSCursor.resizeLeftRight.push() : NSCursor.pop()
+        }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .help("Drag to resize · double-click for the usual width")
     }
 }

@@ -10,13 +10,16 @@ struct NoteRow: View {
 
     private var note: Note { hit.note }
     private var selected: Bool { model.open?.id == note.id }
+    @ObservedObject private var preferences = Preferences.shared
+    private var scale: CGFloat { preferences.textSize.scale }
 
     var body: some View {
         HStack(alignment: .top, spacing: compact ? 12 : 18) {
             VStack(alignment: .leading, spacing: 7) {
-                if !note.isBlank { NoteText(text: note.text, found: model.words, size: 15, lines: 7) }
-                if let quote = note.quote {
-                    QuoteBlock(text: quote, lines: note.isBlank ? 5 : 2, font: .system(size: 13.5), found: model.words)
+                if !note.isBlank { NoteText(text: note.text, found: model.words, size: 15 * scale, lines: 7) }
+                else if !note.said.isEmpty { NoteText(text: note.said.joined(separator: "\n\n"), found: model.words, size: 15 * scale, lines: 7) }
+                if let quote = note.quotes.first {
+                    QuoteBlock(text: quote, lines: note.isBlank && note.said.isEmpty ? 5 : 2, font: .system(size: 13.5 * scale), found: model.words)
                 }
                 SnippetText(hit: hit)
                 if !extraTags.isEmpty {
@@ -36,7 +39,8 @@ struct NoteRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             let pictures = model.keeper.pictures(of: note)
-            if let first = pictures.first(where: { $0.lastPathComponent.hasPrefix("clip") }) ?? pictures.first {
+            // A picture picked out leads; the page's own picture only when there's nothing else.
+            if let first = pictures.first(where: { !Timeline.isPageShot($0.lastPathComponent) }) ?? pictures.first {
                 SheetThumb(url: first, size: compact ? CGSize(width: 78, height: 54) : CGSize(width: 132, height: 86), tilt: hovering || selected ? 0 : tilt)
                     .animation(.spring(response: 0.3, dampingFraction: 0.65), value: hovering)
                     .padding(.top, 2)

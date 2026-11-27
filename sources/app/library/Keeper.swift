@@ -73,6 +73,18 @@ final class Keeper: ObservableObject {
         syncNow()
     }
 
+    private var articlesTried: Set<String> = []
+
+    /// The article on the page of a note kept before pages were read for reading: read once,
+    /// as the site serves it, and kept beside the note as page.html.
+    func readArticle(of note: Note) async -> String? {
+        guard library.pageHTML(of: note) == nil, note.source.kind == .web, let url = note.source.url, Preferences.shared.keepText,
+              !Privacy.isSecretive(bundle: note.source.bundle), articlesTried.insert(note.id).inserted,
+              let article = await Articles.read(url: url, bundle: nil, askBrowser: false) else { return nil }
+        attach([(NoteFile.pageHTML, Data(article.page.utf8))], to: note)
+        return article.page
+    }
+
     /// Files beside the note, written off the main thread.
     func attach(_ files: [(name: String, data: Data)], to note: Note) {
         guard !files.isEmpty else { return }
@@ -148,21 +160,26 @@ final class Keeper: ObservableObject {
         guard Preferences.shared.keepText else { return }
         let library = library
         for note in search(Query(), limit: 300).map(\.note) where !note.images.isEmpty && !reading.contains(note.id) {
-            let file = library.folder(for: note).appendingPathComponent(NoteFile.screenText)
-            let pictures = library.imageURLs(of: note)
-            guard pictures.count == note.images.count, Self.isStale(file, pictures) else { continue }
+            let folder = library.folder(for: note), pictures = library.imageURLs(of: note)
+            guard pictures.count == note.images.count else { continue }
+            // Pictures of whole pages, and the ones picked out of them: kept apart, so what's in a
+            // picture you chose counts for more in a search than a window's tab strip.
+            let shots = pictures.filter { Timeline.isPageShot($0.lastPathComponent) }
+            let picked = pictures.filter { !Timeline.isPageShot($0.lastPathComponent) }
+            let jobs = [(folder.appendingPathComponent(NoteFile.screenText), shots), (folder.appendingPathComponent(NoteFile.pictureText), picked)]
+                .filter { !$0.1.isEmpty && Self.isStale($0.0, $0.1) }
+            guard !jobs.isEmpty else { continue }
             reading.insert(note.id)
-            // Clips are the point of their note; the windows they came from are only around them.
-            let clips = pictures.filter { $0.lastPathComponent.hasPrefix("clip") }
-            let read = note.pieces.isEmpty && !clips.isEmpty ? clips : pictures
             reader.async {
-                let words = read.compactMap { picture -> String? in
-                    let source = CGImageSourceCreateWithURL(picture as CFURL, nil)
-                    return source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.flatMap(ScreenGrabber.words)
-                }
-                if FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path) {
-                    // Written even when there were no words, so it isn't read again.
-                    try? words.joined(separator: "\n\n").write(to: file, atomically: true, encoding: .utf8)
+                for (file, read) in jobs {
+                    let words = read.compactMap { picture -> String? in
+                        let source = CGImageSourceCreateWithURL(picture as CFURL, nil)
+                        return source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }.flatMap(ScreenGrabber.words)
+                    }
+                    if FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path) {
+                        // Written even when there were no words, so it isn't read again.
+                        try? words.joined(separator: "\n\n").write(to: file, atomically: true, encoding: .utf8)
+                    }
                 }
                 DispatchQueue.main.async { MainActor.assumeIsolated { _ = self.reading.remove(note.id) } }
             }

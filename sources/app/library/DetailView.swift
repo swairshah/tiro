@@ -1,4 +1,5 @@
 import SwiftUI
+import VisionKit
 import TiroCore
 
 /// An open note: the page as it looked, what was written (still editable), what was selected,
@@ -12,6 +13,10 @@ struct DetailView: View {
     @State private var showsPage = true
     @State private var showsDetails = false
     @State private var copied = false
+    @ObservedObject private var preferences = Preferences.shared
+    private var scale: CGFloat { preferences.textSize.scale }
+    /// Read just now, for a note kept before pages were.
+    @State private var article: String?
 
     private let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
@@ -20,11 +25,9 @@ struct DetailView: View {
             bar
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 18) {
-                    pictures
                     place
                     editor
-                    if let quote = note.quote { QuoteBlock(text: quote, font: .system(size: 13.5)).textSelection(.enabled) }
-                    pieces
+                    timeline
                     tagsRow
                     pageText
                     related
@@ -39,6 +42,7 @@ struct DetailView: View {
         .background(PaperCard(shape: shape, lift: 1))
         .clipShape(shape.inset(by: -40))
         .onAppear { text = note.text }
+        .task(id: note.id) { article = await model.keeper.readArticle(of: note) }
         .onDisappear(perform: saveNow)
         // Changed from outside (the command line, another editor) and not here.
         .onChange(of: note.text) { _, new in if saving == nil { text = new } }
@@ -70,32 +74,69 @@ struct DetailView: View {
         .frame(height: 52)
     }
 
-    @ViewBuilder private var pictures: some View {
-        let urls = model.keeper.pictures(of: note)
-        // What was drawn around by hand leads; the window it came from follows, small.
-        let ordered = urls.filter { $0.lastPathComponent.hasPrefix("clip") } + urls.filter { !$0.lastPathComponent.hasPrefix("clip") }
-        if let first = ordered.first {
-            VStack(alignment: .leading, spacing: 14) {
-                Enlargeable(url: first, model: model) {
-                    Picture(url: first, pixels: 1000) { image in
-                        Image(nsImage: image)
-                            .resizable()
-                            .interpolation(.high)
-                            .aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: .infinity, maxHeight: 250)
-                            .sheet(radius: 10, edge: 3)
+    /// The note in the order it happened: for each page what was highlighted, pictured and said
+    /// there (and a small picture of the page, when there's no article of it below). The first
+    /// page is named above.
+    private var timeline: some View {
+        let sections = Timeline.of(note), folder = model.keeper.library.folder(for: note)
+        return VStack(alignment: .leading, spacing: 22) {
+            ForEach(Array(sections.enumerated()), id: \.offset) { i, section in
+                VStack(alignment: .leading, spacing: 12) {
+                    if i > 0 { sectionHeader(section) }
+                    // The page itself, where it was read: its article, or else its picture.
+                    let page = section.source.url.flatMap { articles[Page.key($0)] }
+                    if let page { PageReader(html: page, scale: scale) }
+                    if !section.pageShots.isEmpty, page == nil {
+                        FlowLayout(spacing: 12) {
+                            ForEach(section.pageShots, id: \.self) { name in
+                                let url = folder.appendingPathComponent(name)
+                                Enlargeable(url: url, model: model) { SheetThumb(url: url, size: CGSize(width: 96, height: 62)) }
+                                    .help("The page as it looked")
+                            }
+                        }
                     }
-                }
-                .frame(maxWidth: .infinity, minHeight: 120)
-                if ordered.count > 1 {
-                    FlowLayout(spacing: 12) {
-                        ForEach(ordered.dropFirst(), id: \.self) { url in
-                            Enlargeable(url: url, model: model) { SheetThumb(url: url, size: CGSize(width: 78, height: 52)) }
+                    ForEach(Array(section.entries.enumerated()), id: \.offset) { _, entry in
+                        switch entry {
+                        case .quote(let quote):
+                            QuoteBlock(text: quote, font: .system(size: 13.5 * scale)).textSelection(.enabled)
+                        case .image(let name):
+                            let url = folder.appendingPathComponent(name)
+                            Enlargeable(url: url, model: model) {
+                                Picture(url: url, pixels: 1000) { image in
+                                    Image(nsImage: image)
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(maxHeight: 240)
+                                        .sheet(radius: 8, edge: 2.5)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
+                        case .said(let words):
+                            SaidLine(text: words, font: .system(size: 14.5 * scale)).textSelection(.enabled)
                         }
                     }
                 }
             }
         }
+    }
+
+    /// Each page's article, by its address.
+    private var articles: [String: String] { Articles.byPage(model.keeper.library.pageHTML(of: note) ?? article ?? "") }
+
+    /// Where the note went next: click to go back there.
+    private func sectionHeader(_ section: Timeline.Section) -> some View {
+        let quote = section.entries.lazy.compactMap { if case .quote(let q) = $0 { q } else { nil } }.first
+        return Button { model.keeper.revisit(section.source, quote: quote) } label: {
+            HStack(spacing: 6) {
+                PlaceIcon(source: section.source, size: 15)
+                Text(section.source.reading ?? section.source.place).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Ink.secondary).lineLimit(1)
+                Text(DayName.time(section.at)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Ink.faint).fixedSize()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help((["Back to where this was added"] + (section.source.facts ?? []).map { "\($0.label): \($0.value)" }).joined(separator: "\n"))
     }
 
     private var place: some View {
@@ -116,7 +157,7 @@ struct DetailView: View {
             }
             if let reading = note.source.reading {
                 Text(reading)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 17 * scale, weight: .semibold))
                     .tracking(-0.2)
                     .lineSpacing(1.5)
                     .foregroundStyle(Ink.primary)
@@ -142,7 +183,7 @@ struct DetailView: View {
     }
 
     private var editor: some View {
-        MarkdownEditor(text: $text, placeholder: "add a thought…", size: 15, onHeight: { editorHeight = $0 }, onCancel: { model.show(nil) })
+        MarkdownEditor(text: $text, placeholder: "add a thought…", size: 15 * scale, onHeight: { editorHeight = $0 }, onCancel: { model.show(nil) })
             .frame(height: max(52, editorHeight + 6))
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
@@ -168,39 +209,6 @@ struct DetailView: View {
         let new = text
         model.edit(note.id) { $0.text = new }
         self.saving = nil
-    }
-
-    /// What was added along the way, each with where it came from.
-    @ViewBuilder private var pieces: some View {
-        if !note.pieces.isEmpty {
-            let folder = model.keeper.library.folder(for: note)
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(Array(note.pieces.enumerated()), id: \.offset) { _, piece in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Button { model.keeper.revisit(piece.source, quote: piece.quote) } label: {
-                            HStack(spacing: 6) {
-                                PlaceIcon(source: piece.source, size: 15)
-                                Text(piece.source.reading ?? piece.source.place).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Ink.secondary).lineLimit(1)
-                                Text(DayName.time(piece.at)).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Ink.faint).fixedSize()
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help((["Back to where this was added"] + (piece.source.facts ?? []).map { "\($0.label): \($0.value)" }).joined(separator: "\n"))
-                        if let quote = piece.quote { QuoteBlock(text: quote, font: .system(size: 13.5)).textSelection(.enabled) }
-                        // With something selected its page needs no picture here: it's among those above.
-                        if piece.quote == nil, !piece.images.isEmpty {
-                            HStack(spacing: 12) {
-                                ForEach(piece.images, id: \.self) { name in
-                                    let url = folder.appendingPathComponent(name)
-                                    Enlargeable(url: url, model: model) { SheetThumb(url: url, size: CGSize(width: 108, height: 70)) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     @ViewBuilder private var tagsRow: some View {
@@ -257,17 +265,10 @@ struct DetailView: View {
     }
 
     @ViewBuilder private var pageText: some View {
-        if let words = model.keeper.library.pageText(of: note) ?? model.keeper.library.screenText(of: note) {
+        // Each page's article is in its place above; this is for notes without any.
+        if articles.isEmpty, let words = model.keeper.library.pageText(of: note) ?? model.keeper.library.screenText(of: note) {
             VStack(alignment: .leading, spacing: 10) {
-                Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { showsPage.toggle() } } label: {
-                    HStack(spacing: 6) {
-                        Text("What the page said").font(.system(size: 12.5, weight: .medium))
-                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(showsPage ? 90 : 0))
-                    }
-                    .foregroundStyle(Ink.secondary)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                pageToggle("What the page said")
                 if showsPage {
                     Text(String(words.prefix(8000)))
                         .font(.system(size: 12.5))
@@ -279,6 +280,19 @@ struct DetailView: View {
                 }
             }
         }
+    }
+
+
+    private func pageToggle(_ title: String) -> some View {
+        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { showsPage.toggle() } } label: {
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 12.5, weight: .medium))
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(showsPage ? 90 : 0))
+            }
+            .foregroundStyle(Ink.secondary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder private var related: some View {
@@ -329,8 +343,9 @@ struct Lightbox: View {
     var body: some View {
         ZStack {
             Rectangle().fill(Ink.page.opacity(0.84)).background(.ultraThinMaterial).onTapGesture(perform: close)
+            // Its words can be selected and copied, as in Preview (Live Text).
             Picture(url: url, pixels: 2400) { image in
-                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).sheet(radius: 12, edge: 4, lift: 1.6).onTapGesture(perform: close)
+                LiveTextImage(image: image).aspectRatio(image.size, contentMode: .fit).sheet(radius: 12, edge: 4, lift: 1.6)
             }
             .padding(44)
         }
@@ -342,4 +357,29 @@ struct Lightbox: View {
             .padding(14)
         }
     }
+}
+
+/// A picture whose words can be selected, copied and looked up, like any picture opened in Preview.
+struct LiveTextImage: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> NSImageView {
+        let view = NSImageView(image: image)
+        view.imageScaling = .scaleProportionallyUpOrDown
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        let overlay = ImageAnalysisOverlayView()
+        overlay.frame = view.bounds
+        overlay.autoresizingMask = [.width, .height]
+        overlay.trackingImageView = view
+        overlay.preferredInteractionTypes = .automatic
+        view.addSubview(overlay)
+        Task { @MainActor in
+            let analysis = try? await ImageAnalyzer().analyze(image, orientation: .up, configuration: ImageAnalyzer.Configuration([.text]))
+            overlay.analysis = analysis
+        }
+        return view
+    }
+
+    func updateNSView(_ view: NSImageView, context: Context) {}
 }

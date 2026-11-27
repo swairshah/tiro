@@ -33,6 +33,22 @@ final class Preferences: ObservableObject {
     @Published var askBrowser: Bool { didSet { defaults.set(askBrowser, forKey: "capture.browser") } }
     /// While a note is open, Hearsay's key talks into it instead of typing at the cursor.
     @Published var dictateWithHearsay: Bool { didSet { defaults.set(dictateWithHearsay, forKey: "voice.hearsay") } }
+    /// How big notes and pages read in the library.
+    @Published var textSize: TextSize { didSet { defaults.set(textSize.rawValue, forKey: "library.textSize") } }
+
+    enum TextSize: String, CaseIterable {
+        case small = "Small", regular = "Default", large = "Large", larger = "Larger"
+
+        var scale: CGFloat {
+            switch self {
+            case .small: return 0.9
+            case .regular: return 1
+            case .large: return 1.15
+            case .larger: return 1.3
+            }
+        }
+    }
+
     /// Follow macOS, or keep light / dark.
     @Published var appearance: Appearance {
         didSet {
@@ -48,5 +64,6 @@ final class Preferences: ObservableObject {
         askBrowser = defaults.object(forKey: "capture.browser") as? Bool ?? false
         dictateWithHearsay = defaults.object(forKey: "voice.hearsay") as? Bool ?? true
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init(rawValue:)) ?? .system
+        textSize = defaults.string(forKey: "library.textSize").flatMap(TextSize.init(rawValue:)) ?? .regular
     }
 }

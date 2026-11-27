@@ -68,12 +68,13 @@ final class LibraryModel: ObservableObject {
             case .day:
                 query.from = day
                 query.until = calendar.date(byAdding: .day, value: 1, to: day)
-                hits = keeper.search(query).sorted { $0.note.createdAt < $1.note.createdAt }
+                // The latest first, as everywhere else.
+                hits = keeper.search(query).sorted { $0.note.createdAt > $1.note.createdAt }
             case .month:
                 let days = gridDays
                 query.from = days.first
                 query.until = days.last.flatMap { calendar.date(byAdding: .day, value: 1, to: $0) }
-                hits = keeper.search(query, limit: 2000).sorted { $0.note.createdAt < $1.note.createdAt }
+                hits = keeper.search(query, limit: 2000).sorted { $0.note.createdAt > $1.note.createdAt }
             case .all:
                 hits = keeper.search(query)
             }
