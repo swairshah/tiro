@@ -30,7 +30,11 @@ struct PlaceIcon: View {
         Group {
             switch kind {
             case .web:
-                Tile(text: initial, hue: hue, size: size)
+                if let host, !host.isEmpty {
+                    SiteFavicon(host: host, size: size) { Tile(text: initial, hue: hue, size: size) }
+                } else {
+                    Tile(text: initial, hue: hue, size: size)
+                }
             case .app:
                 if let icon = AppIcons.icon(bundle: bundle) { Image(nsImage: icon).resizable().interpolation(.high) } else { Tile(text: initial, hue: hue, size: size) }
             case .desktop:
@@ -68,6 +72,102 @@ struct PlaceIcon: View {
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(bg)
                 .overlay(Text(text).font(.system(size: size * 0.6, weight: .bold, design: .rounded)).foregroundStyle(fg))
+        }
+    }
+}
+
+/// Memory- and disk-cached website favicons.
+@MainActor
+final class Favicons {
+    static let shared = Favicons()
+    private let cache = NSCache<NSString, NSImage>()
+    private var inflight: [String: Task<NSImage?, Never>] = [:]
+    private var missed: Set<String> = []
+    private let directory: URL
+
+    init() {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
+        directory = base.appendingPathComponent("com.swair.tiro/favicons", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
+    func cached(_ host: String) -> NSImage? {
+        if let hit = cache.object(forKey: host as NSString) { return hit }
+        let file = fileURL(for: host)
+        if let image = NSImage(contentsOf: file), image.size.width >= 8 {
+            cache.setObject(image, forKey: host as NSString)
+            return image
+        }
+        return nil
+    }
+
+    func load(_ host: String) async -> NSImage? {
+        if let hit = cached(host) { return hit }
+        if missed.contains(host) { return nil }
+        if let task = inflight[host] { return await task.value }
+        let file = fileURL(for: host)
+        let task = Task<NSImage?, Never> {
+            let encoded = host.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? host
+            let candidates = [
+                URL(string: "https://www.google.com/s2/favicons?domain=\(encoded)&sz=64"),
+                URL(string: "https://\(host)/favicon.ico"),
+            ].compactMap { $0 }
+            let config = URLSessionConfiguration.ephemeral
+            config.timeoutIntervalForRequest = 6
+            let session = URLSession(configuration: config)
+            for url in candidates {
+                guard let (data, response) = try? await session.data(from: url),
+                      let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                      let image = NSImage(data: data), image.size.width >= 8 else { continue }
+                if let tiff = image.tiffRepresentation,
+                   let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: file, options: .atomic)
+                }
+                return image
+            }
+            return nil
+        }
+        inflight[host] = task
+        let result = await task.value
+        inflight[host] = nil
+        if let result {
+            cache.setObject(result, forKey: host as NSString)
+        } else {
+            missed.insert(host)
+        }
+        return result
+    }
+
+    private func fileURL(for host: String) -> URL {
+        let safe = host.lowercased().replacingOccurrences(of: #"[^a-z0-9.-]"#, with: "_", options: .regularExpression)
+        return directory.appendingPathComponent("\(safe).png")
+    }
+}
+
+private struct SiteFavicon<Fallback: View>: View {
+    let host: String
+    let size: CGFloat
+    @ViewBuilder let fallback: () -> Fallback
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image = image ?? Favicons.shared.cached(host) {
+                Image(nsImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+            } else {
+                fallback()
+            }
+        }
+        .task(id: host) {
+            guard Favicons.shared.cached(host) == nil else { return }
+            if let loaded = await Favicons.shared.load(host) {
+                withAnimation(.easeOut(duration: 0.15)) { image = loaded }
+            }
         }
     }
 }
