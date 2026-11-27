@@ -1,11 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// A borderless window whose white card is the whole window: moves by its background, closes on
+/// A borderless window whose card is the whole window: moves by its background, closes on
 /// Esc or its own cross.
 @MainActor
 final class PaperWindow: NSWindow {
     static let inset: CGFloat = 30
+    var onVisibilityChange: (() -> Void)?
 
     init<Content: View>(title: String, size: CGSize, @ViewBuilder content: (_ close: @escaping () -> Void) -> Content) {
         let pad = Self.inset * 2
@@ -15,9 +16,11 @@ final class PaperWindow: NSWindow {
         hasShadow = false
         isMovableByWindowBackground = true
         isReleasedWhenClosed = false
+        level = .normal
+        canHide = true
+        hidesOnDeactivate = false
         self.title = title
-        appearance = NSAppearance(named: .aqua)
-        collectionBehavior = [.moveToActiveSpace]
+        collectionBehavior = [.managed, .participatesInCycle]
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         let hosting = NSHostingView(rootView: content { [weak self] in self?.orderOut(nil) }
             .frame(width: size.width, height: size.height)
@@ -33,8 +36,25 @@ final class PaperWindow: NSWindow {
     override var canBecomeMain: Bool { true }
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
 
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        onVisibilityChange?()
+    }
+
     func present() {
-        NSApp.activate()
-        makeKeyAndOrderFront(nil)
+        let switching = NSApp.activationPolicy() != .regular
+        if switching { NSApp.setActivationPolicy(.regular) }
+        onVisibilityChange?()
+        if switching {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    NSApp.activate(ignoringOtherApps: true)
+                    self?.makeKeyAndOrderFront(nil)
+                }
+            }
+        } else {
+            NSApp.activate(ignoringOtherApps: true)
+            makeKeyAndOrderFront(nil)
+        }
     }
 }

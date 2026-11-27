@@ -27,7 +27,7 @@ struct LibraryView: View {
                 }
             }
         }
-        .background(Color.white)
+        .background(Ink.page)
         .overlay {
             if let url = model.enlarged {
                 Lightbox(url: url) { withAnimation(.easeOut(duration: 0.18)) { model.enlarged = nil } }
@@ -62,6 +62,9 @@ final class LibraryWindowController: NSObject, NSWindowDelegate {
     private let model: LibraryModel
     private let openSettings: () -> Void
     private var window: LibraryWindow?
+    var onVisibilityChange: (() -> Void)?
+
+    var isVisible: Bool { window?.isVisible == true }
 
     init(model: LibraryModel, openSettings: @escaping () -> Void) {
         self.model = model
@@ -71,6 +74,8 @@ final class LibraryWindowController: NSObject, NSWindowDelegate {
     /// `quietly` shows it without taking over (for demos and tests).
     func show(quietly: Bool = false) {
         model.reload()
+        let switching = !quietly && NSApp.activationPolicy() != .regular
+        if switching { NSApp.setActivationPolicy(.regular) }
         if window == nil {
             let window = LibraryWindow(model: model)
             let hosting = NSHostingView(rootView: LibraryView(model: model, openSettings: openSettings))
@@ -87,16 +92,26 @@ final class LibraryWindowController: NSObject, NSWindowDelegate {
         if quietly {
             window?.orderFront(nil)
         } else {
-            // A window worth ⌘-tabbing to; Tiro goes back to the menu bar when it closes.
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate()
-            window?.makeKeyAndOrderFront(nil)
+            // A normal macOS window worth ⌘-tabbing to and hiding behind other apps.
+            if switching {
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        NSApp.activate(ignoringOtherApps: true)
+                        self?.window?.makeKeyAndOrderFront(nil)
+                    }
+                }
+            } else {
+                NSApp.activate(ignoringOtherApps: true)
+                window?.makeKeyAndOrderFront(nil)
+            }
         }
     }
 
     func windowWillClose(_ notification: Notification) {
         model.show(nil)
-        NSApp.setActivationPolicy(.accessory)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.onVisibilityChange?() }
+        }
     }
 }
 
@@ -110,9 +125,11 @@ final class LibraryWindow: NSWindow {
         titleVisibility = .hidden
         titlebarAppearsTransparent = true
         isReleasedWhenClosed = false
-        backgroundColor = .white
-        // White paper whatever the system appearance.
-        appearance = NSAppearance(named: .aqua)
+        level = .normal
+        canHide = true
+        hidesOnDeactivate = false
+        collectionBehavior = [.managed, .participatesInCycle]
+        backgroundColor = Ink.pageNS
         tabbingMode = .disallowed
     }
 
@@ -123,9 +140,9 @@ final class LibraryWindow: NSWindow {
         guard flags == .command else { return super.performKeyEquivalent(with: event) }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case "f", "k": model.focusSearch += 1
-        case "1": model.mode = .day
-        case "2": model.mode = .month
-        case "3": model.mode = .all
+        case "1": model.mode = .all
+        case "2": model.mode = .day
+        case "3": model.mode = .month
         case "t": model.today()
         case "[": model.step(-1)
         case "]": model.step(1)

@@ -26,12 +26,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastAim: CFTimeInterval = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = Preferences.shared.appearance.nsAppearance
         if let fonts = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") {
             CTFontManagerRegisterFontURLs(fonts as CFArray, .process, true, nil)
         }
         setupMenu()
         setupMainMenu()
         connect()
+        library.onVisibilityChange = { [weak self] in self?.syncActivationPolicy() }
+        settings.onVisibilityChange = { [weak self] in self?.syncActivationPolicy() }
+        guide.onVisibilityChange = { [weak self] in self?.syncActivationPolicy() }
         // Listening to keys raises a system dialog of its own, so that waits until it's allowed.
         if Permission.accessibility.isGranted { startListening() } else { waitForAccessibility() }
         // Only when something's missing. Set up, it starts without a window: the guide is in the menu.
@@ -41,6 +45,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         signal(SIGTERM, SIG_IGN)
         terminated.setEventHandler { NSApp.terminate(nil) }
         terminated.resume()
+    }
+
+    private func syncActivationPolicy() {
+        let anyOpen = library.isVisible || settings.isVisible || guide.isVisible
+        let desired: NSApplication.ActivationPolicy = anyOpen ? .regular : .accessory
+        if NSApp.activationPolicy() != desired { NSApp.setActivationPolicy(desired) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -189,28 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
     }
 
-    /// The mark, as tall as the menu bar likes, tinted by it.
+    /// The spiral-bound steno pad mark, sized for the menu bar and tinted by it.
     private static func glyph(eyesOpen: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
+        let image = NSImage(size: NSSize(width: 19, height: 19), flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            let box = rect.insetBy(dx: 1, dy: 1)
-            context.addPath(DropMark.path(DropMark.body(), fitting: box))
-            context.fillPath()
-            context.setBlendMode(.clear)
-            if eyesOpen {
-                context.addPath(DropMark.path(DropMark.eyes(), fitting: box))
-                context.fillPath()
-            } else {
-                let t = DropMark.transform(fitting: box)
-                for c in DropMark.eyeCenters {
-                    let p = c.applying(t)
-                    context.move(to: CGPoint(x: p.x - 1.6, y: p.y))
-                    context.addLine(to: CGPoint(x: p.x + 1.6, y: p.y))
-                }
-                context.setLineWidth(1.3)
-                context.setLineCap(.round)
-                context.strokePath()
-            }
+            StenoMenuMark.draw(in: context, rect: rect.insetBy(dx: 0.5, dy: 0.5), filled: eyesOpen)
             return true
         }
         image.isTemplate = true
@@ -356,6 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.orderFront(nil)
         case "quiet": break
         case "selftest": selfTest(pictures: argument)
+        case "hearsay": hearsayTest()
         case "interpret":
             // Every window on screen that some interpreter knows, as it would be noted.
             for pid in Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)) {
@@ -424,6 +418,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             check("a clip alone is kept", keeper.note(kept.id)?.images == ["clip-1.png"])
             exit(0)
         }
+    }
+
+    /// Talking into a note, against a stand-in for Hearsay named by TIRO_HEARSAY (scripts/fake-hearsay.py).
+    private func hearsayTest() {
+        func check(_ what: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + what) }
+        func wait(_ seconds: Double) async { try? await Task.sleep(for: .seconds(seconds)) }
+        Task {
+            let draft = Draft(keeper: keeper), link = HearsayLink()
+            var heard: [String] = []
+            link.onEvent = { event in
+                switch event {
+                case .listening: heard.append("listening")
+                case .writing: heard.append("writing")
+                case .heard(let words): heard.append("heard"); draft.say(words)
+                case .missed: heard.append("missed")
+                }
+            }
+            draft.pickUp(nil)
+            draft.text = "First thought."
+            draft.pause()
+            link.hold()
+            await wait(2.5)
+            check("listens, writes, hears", Array(heard.prefix(3)) == ["listening", "writing", "heard"])
+            check("what's said follows what's typed", draft.text == "First thought.\n\nsaid this")
+            check("esc takes back what was said", draft.takeBack() == "words" && draft.text == "First thought.")
+            while heard.last != "listening" { await wait(0.05) }
+            link.release()
+            check("a note done mid-sentence waits for the words", link.isBusy)
+            if let out = ProcessInfo.processInfo.environment["TIRO_OUT"] {
+                renderSide(hearing: .listening, sheet: nil, to: URL(fileURLWithPath: out).appendingPathComponent("side-listening.png"))
+            }
+            draft.finish()
+            await wait(2.5)
+            check("and they still arrive", draft.text == "First thought.\n\nand this")
+            check("then the route is given back", !link.isBusy && heard.suffix(2) == ["writing", "heard"])
+            exit(0)
+        }
+    }
+
+    private func renderSide(hearing: Hearing?, sheet: NSImage?, to url: URL) {
+        let side = SideDrop.State()
+        side.visible = true
+        side.count = 1
+        side.sheet = sheet
+        side.hearing = hearing
+        let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: SideDrop.size.width, height: SideDrop.size.height), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .aqua)
+        let hosting = NSHostingView(rootView: SideDropView(state: side, onClick: {}).background(Color(white: 0.93)))
+        hosting.frame = NSRect(origin: .zero, size: SideDrop.size)
+        window.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        hosting.cacheDisplay(in: hosting.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
     }
 
     private func renderSample(_ draft: Draft) {
