@@ -34,6 +34,8 @@ struct ComposerView: View {
         @Published var dropGone = false
         /// A word about what just happened.
         @Published var notice: String?
+        /// Being talked to, through Hearsay.
+        @Published var hearing: Hearing?
 
         func say(_ text: String) {
             withAnimation(.easeOut(duration: 0.15)) { notice = text }
@@ -68,7 +70,7 @@ struct ComposerView: View {
 
     private var mood: DropView.Mood {
         if stage.leaving { return .happy }
-        return draft.isReading ? .wide : .awake
+        return draft.isReading || stage.hearing == .listening ? .wide : .awake
     }
 
     /// Along the line being written.
@@ -95,8 +97,8 @@ struct ComposerView: View {
         .frame(width: ComposerLayout.width)
         .background {
             shape
-                .fill(Color.white.opacity(0.72))
-                .glassEffect(.regular.tint(.white.opacity(0.28)), in: shape)
+                .fill(Theme.glassFill)
+                .glassEffect(.regular.tint(Theme.glassTint), in: shape)
                 .overlay(shape.strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
                 .background(CardShadow(shape: shape, lift: 0.55))
                 .background(WindowDragArea())
@@ -121,7 +123,7 @@ struct ComposerView: View {
     private var caught: some View {
         Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { stage.showsDetails.toggle() } } label: {
             HStack(spacing: 5) {
-                if let notice = stage.notice {
+                if let notice = stage.notice ?? stage.hearing.map({ $0 == .listening ? "listening…" : "writing it down…" }) {
                     Text(notice).font(Theme.font(11, weight: .medium)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize().transition(.opacity)
                 }
                 if draft.captures.count > 1 {

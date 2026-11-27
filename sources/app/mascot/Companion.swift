@@ -48,7 +48,6 @@ final class CompanionPanel: NSPanel {
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle, .transient]
         sharingType = Debug.capturable ? .readOnly : .none
-        appearance = NSAppearance(named: .aqua)
         setAccessibilityElement(false)
         let hosting = NSHostingView(rootView: CompanionView(state: state))
         hosting.sizingOptions = []
@@ -164,9 +163,9 @@ private struct HintLabel: View {
 }
 
 private extension View {
-    /// Mostly white, so it reads over anything on screen.
+    /// Translucent plate so it reads over anything on screen.
     func pill() -> some View {
-        background(Capsule().fill(.white.opacity(0.86)))
+        background(Capsule().fill(Theme.pillFill))
             .glassEffect(.regular, in: Capsule())
             .overlay(Capsule().strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
             .background(CardShadow(shape: Capsule(), lift: 0.35))

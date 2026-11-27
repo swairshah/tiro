@@ -144,7 +144,7 @@ struct DetailView: View {
             .frame(height: max(52, editorHeight + 6))
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color(white: 0.972)))
+            .background(RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Ink.hover))
             .onChange(of: text) { _, new in
                 guard new != note.text else { return }
                 saving?.cancel()
@@ -311,7 +311,7 @@ struct Lightbox: View {
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.white.opacity(0.82)).background(.ultraThinMaterial).onTapGesture(perform: close)
+            Rectangle().fill(Ink.page.opacity(0.84)).background(.ultraThinMaterial).onTapGesture(perform: close)
             Picture(url: url, pixels: 2400) { image in
                 Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).sheet(radius: 12, edge: 4, lift: 1.6).onTapGesture(perform: close)
             }

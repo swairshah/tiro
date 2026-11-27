@@ -49,8 +49,8 @@ struct MarkdownEditor: NSViewRepresentable {
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
-        view.insertionPointColor = NSColor(Ink.well)
-        view.linkTextAttributes = [.foregroundColor: NSColor(Ink.accent), .cursor: NSCursor.pointingHand]
+        view.insertionPointColor = Ink.wellNS
+        view.linkTextAttributes = [.foregroundColor: Ink.accentNS, .cursor: NSCursor.pointingHand]
         view.placeholder = placeholder
         view.styler = MarkdownStyler(size: size)
         view.string = text
@@ -95,6 +95,14 @@ struct MarkdownEditor: NSViewRepresentable {
             typingAttributes = styler.base
         }
 
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            insertionPointColor = Ink.wellNS
+            linkTextAttributes = [.foregroundColor: Ink.accentNS, .cursor: NSCursor.pointingHand]
+            restyle()
+            needsDisplay = true
+        }
+
         /// In a panel that doesn't activate the app there's no Edit menu to answer these.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             guard event.type == .keyDown, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
@@ -116,7 +124,7 @@ struct MarkdownEditor: NSViewRepresentable {
             super.draw(dirtyRect)
             guard string.isEmpty, !placeholder.isEmpty else { return }
             var attributes = styler.base
-            attributes[.foregroundColor] = NSColor(Theme.muted).withAlphaComponent(0.55)
+            attributes[.foregroundColor] = Theme.mutedNS.withAlphaComponent(0.55)
             (placeholder as NSString).draw(at: NSPoint(x: textContainerInset.width + (textContainer?.lineFragmentPadding ?? 0) + 3, y: textContainerInset.height), withAttributes: attributes)
         }
     }
@@ -215,7 +223,7 @@ struct MarkdownStyler {
     }()
 
     var base: [NSAttributedString.Key: Any] {
-        [.font: Self.font(size), .foregroundColor: NSColor(Theme.text), .paragraphStyle: Self.paragraph]
+        [.font: Self.font(size), .foregroundColor: Theme.textNS, .paragraphStyle: Self.paragraph]
     }
 
     private static func regex(_ pattern: String) -> NSRegularExpression { try! NSRegularExpression(pattern: pattern, options: [.anchorsMatchLines]) }
@@ -233,7 +241,7 @@ struct MarkdownStyler {
     func apply(to storage: NSTextStorage) {
         let string = storage.string, ns = string as NSString
         let full = NSRange(location: 0, length: ns.length)
-        let muted = NSColor(Theme.muted), mark = muted.withAlphaComponent(0.5), accent = NSColor(Ink.accent)
+        let muted = Theme.mutedNS, mark = muted.withAlphaComponent(0.5), accent = Ink.accentNS
 
         func each(_ regex: NSRegularExpression, _ body: (NSTextCheckingResult) -> Void) {
             regex.enumerateMatches(in: string, range: full) { m, _, _ in if let m { body(m) } }
@@ -273,7 +281,7 @@ struct MarkdownStyler {
         }
         each(Self.code) { m in
             storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: size - 1.5, weight: .regular),
-                                   .backgroundColor: NSColor(Theme.slate).withAlphaComponent(0.07)], range: m.range(at: 2))
+                                   .backgroundColor: Theme.slateNS.withAlphaComponent(0.10)], range: m.range(at: 2))
             dim(m.range(at: 1)); dim(m.range(at: 3))
         }
         each(Self.link) { m in

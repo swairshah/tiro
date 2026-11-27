@@ -107,7 +107,7 @@ struct GuideView: View {
         ZStack {
             HStack(spacing: 6) {
                 ForEach(0..<pages, id: \.self) { i in
-                    Capsule().fill(i == page ? Ink.primary : Color(white: 0.83)).frame(width: i == page ? 18 : 5, height: 5)
+                    Capsule().fill(i == page ? Ink.primary : Ink.fillStrong).frame(width: i == page ? 18 : 5, height: 5)
                         .contentShape(Rectangle().inset(by: -5))
                         .onTapGesture { withAnimation(.easeOut(duration: 0.2)) { page = i } }
                 }
@@ -129,7 +129,7 @@ struct GuideScene {
     /// A bit of a page to read.
     private static func reading(selected: Double = 0) -> some View {
         ZStack(alignment: .topLeading) {
-            Capsule().fill(Color(white: 0.87)).frame(width: 130, height: 9).offset(x: 46, y: 34)
+            Capsule().fill(Ink.fillStrong).frame(width: 130, height: 9).offset(x: 46, y: 34)
             ForEach(0..<6, id: \.self) { i in
                 Capsule().fill(Ink.fill).frame(width: [190, 176, 196, 150, 186, 110][i], height: 7).offset(x: 46, y: 60 + CGFloat(i) * 17)
             }
@@ -169,7 +169,7 @@ struct GuideScene {
             .padding(.leading, 24)
             .padding(.trailing, 10)
             .frame(width: 168, height: 28)
-            .background(Capsule().fill(.white).shadow(color: .black.opacity(0.16), radius: 8, y: 5).shadow(color: .black.opacity(0.08), radius: 1.5, y: 1))
+            .background(Capsule().fill(Ink.card).shadow(color: .black.opacity(0.16), radius: 8, y: 5).shadow(color: .black.opacity(0.08), radius: 1.5, y: 1))
             .scaleEffect(open * (1 - gone), anchor: UnitPoint(x: 0.02, y: 0.3))
             .opacity(open)
             .offset(x: at.x + 9, y: at.y)
@@ -236,7 +236,7 @@ struct GuideScene {
                 HStack(spacing: 9) {
                     RoundedRectangle(cornerRadius: 5).fill(Ink.fill).frame(width: 44, height: 30).sheet(radius: 5, edge: 2, lift: 0.5).rotationEffect(.degrees([-4, 3, -2][i]))
                     VStack(alignment: .leading, spacing: 6) {
-                        Capsule().fill(Color(white: 0.86)).frame(width: [84, 70, 92][i], height: 6)
+                        Capsule().fill(Ink.fillStrong).frame(width: [84, 70, 92][i], height: 6)
                         Capsule().fill(Ink.fill).frame(width: [60, 88, 50][i], height: 6)
                     }
                 }

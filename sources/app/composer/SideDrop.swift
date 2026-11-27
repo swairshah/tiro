@@ -16,6 +16,8 @@ final class SideDrop {
         @Published var hop = 0
         @Published var resting = false
         @Published var hovering = false
+        /// Being talked to, through Hearsay.
+        @Published var hearing: Hearing?
     }
 
     let state = State()
@@ -140,7 +142,6 @@ private final class SidePanel: NSPanel {
         level = .statusBar
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         sharingType = Debug.capturable ? .readOnly : .none
-        appearance = NSAppearance(named: .aqua)
         title = "Tiro waiting"
         let hosting = FirstClickView(rootView: SideDropView(state: state, onClick: onClick))
         hosting.sizingOptions = []
@@ -180,14 +181,17 @@ struct SideDropView: View {
                                     .zIndex(Double(-i))
                             }
                         }
-                        DropView(size: 28, mood: lifted ? .happy : .awake, look: state.look)
+                        if let hearing = state.hearing {
+                            Hark(hearing: hearing).transition(.opacity)
+                        }
+                        DropView(size: 28, mood: lifted ? .happy : (state.hearing == .listening ? .wide : .awake), look: state.look)
                         if state.count > 1 {
                             Text("\(state.count)")
                                 .font(.system(size: 9.5, weight: .bold, design: .rounded))
                                 .monospacedDigit()
                                 .foregroundStyle(Ink.well)
                                 .frame(minWidth: 15, minHeight: 15)
-                                .background(Circle().fill(.white).shadow(color: .black.opacity(0.2), radius: 1.5, y: 0.5))
+                                .background(Circle().fill(Ink.card).shadow(color: .black.opacity(0.2), radius: 1.5, y: 0.5))
                                 .offset(x: 13, y: -9)
                                 .contentTransition(.numericText())
                         }
@@ -198,7 +202,7 @@ struct SideDropView: View {
                 .buttonStyle(Press())
                 .scaleEffect(state.hovering ? 1.12 : 1)
                 .offset(y: lifted ? -7 : 0)
-                .opacity(state.resting && !state.hovering ? 0.55 : 1)
+                .opacity(state.resting && !state.hovering && state.hearing == nil ? 0.55 : 1)
                 .onHover { state.hovering = $0 }
                 .help(help)
                 .accessibilityLabel(help)
@@ -218,6 +222,35 @@ struct SideDropView: View {
     }
 
     private var help: String {
-        "Holding a note" + (state.count > 1 ? " with \(state.count) things" : "") + ". Press the keys twice to save, click to write, shake to let go of it."
+        if let hearing = state.hearing { return hearing == .listening ? "Listening: let go of Right Option when you're done." : "Writing down what you said." }
+        return "Holding a note" + (state.count > 1 ? " with \(state.count) things" : "") + ". Press the keys twice to save, click to write, shake to let go of it."
+    }
+}
+
+/// Rings going out from the drop while it listens; one, slowly breathing, while the words are written down.
+private struct Hark: View {
+    let hearing: Hearing
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            ZStack {
+                if hearing == .listening {
+                    ForEach(0..<2, id: \.self) { i in
+                        let phase = (t / 1.3 + Double(i) / 2).truncatingRemainder(dividingBy: 1)
+                        Circle()
+                            .strokeBorder(Ink.well.opacity(0.45 * (1 - phase)), lineWidth: 1.4)
+                            .frame(width: 30 + 26 * phase, height: 30 + 26 * phase)
+                    }
+                } else {
+                    Circle()
+                        .strokeBorder(Ink.well.opacity(0.18 + 0.14 * sin(t * 3.2)), lineWidth: 1.4)
+                        .frame(width: 40, height: 40)
+                }
+            }
+            .offset(y: 2)
+        }
+        .allowsHitTesting(false)
     }
 }

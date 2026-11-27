@@ -14,7 +14,7 @@ struct KeyChip: View {
     var body: some View {
         Text(label)
             .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(pressed ? Color.white : Ink.secondary)
+            .foregroundStyle(pressed ? Ink.buttonText : Ink.secondary)
             .padding(.horizontal, 6)
             .frame(minWidth: 22, minHeight: 22)
             .background(RoundedRectangle(cornerRadius: 6.5, style: .continuous).fill(pressed ? Ink.primary : Ink.fill))
@@ -42,7 +42,7 @@ struct InkButton: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(Ink.buttonText)
                 .padding(.horizontal, 13)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(Ink.primary.opacity(hovering ? 0.82 : 1)))
@@ -70,7 +70,7 @@ struct QuietButton: View {
             .foregroundStyle(Ink.primary)
             .padding(.horizontal, 11)
             .padding(.vertical, 4.5)
-            .background(Capsule().fill(hovering ? Color(white: 0.89) : Ink.fill))
+            .background(Capsule().fill(hovering ? Ink.fillStrong : Ink.fill))
             .contentShape(Capsule())
         }
         .buttonStyle(Press())

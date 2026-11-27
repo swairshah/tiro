@@ -53,7 +53,7 @@ private struct DayCell: View {
             GeometryReader { geo in
                 ZStack(alignment: .topLeading) {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(hovering && !notes.isEmpty ? Ink.fill : (notes.isEmpty ? Color(white: 0.985) : Ink.hover))
+                        .fill(hovering && !notes.isEmpty ? Ink.fill : (notes.isEmpty ? Ink.subtle : Ink.hover))
                     if let pile = sheets(width: geo.size.width, height: geo.size.height) {
                         pile.frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
                     } else if !notes.isEmpty {

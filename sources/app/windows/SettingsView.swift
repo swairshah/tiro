@@ -121,8 +121,16 @@ struct SettingsView: View {
                         ToggleRow(title: "Keep the page's words", detail: "So a search finds a note by what you were reading. Read on this Mac.", isOn: $preferences.keepText)
                         ToggleRow(title: "Ask the browser for author and date",
                                   detail: "Needs “Allow JavaScript from Apple Events” in the browser's Develop menu.", isOn: $preferences.askBrowser)
+                        ToggleRow(title: "Talk into the note with Hearsay",
+                                  detail: "While a note is open, hold Hearsay's key (Right Option) and what you say goes into the note, not where you're typing.",
+                                  isOn: $preferences.dictateWithHearsay)
                     }
                     section("Library") {
+                        HStack(alignment: .center) {
+                            RowText(title: "Appearance")
+                            Spacer(minLength: 12)
+                            AppearancePicker(selection: $preferences.appearance)
+                        }
                         HStack(spacing: 6) {
                             RowText(title: "Notes folder", detail: displayPath(model.keeper.library.root), isPath: true)
                             Spacer(minLength: 8)
@@ -172,6 +180,35 @@ struct SettingsView: View {
     }
 }
 
+private struct AppearancePicker: View {
+    @Binding var selection: Preferences.Appearance
+    @Namespace private var space
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Preferences.Appearance.allCases, id: \.self) { option in
+                Button { withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { selection = option } } label: {
+                    Text(option.rawValue)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(selection == option ? Ink.primary : Ink.secondary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 24)
+                        .background {
+                            if selection == option {
+                                Capsule().fill(Ink.card).shadow(color: .black.opacity(0.12), radius: 2.5, y: 1).matchedGeometryEffect(id: "app", in: space)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(Capsule().fill(Ink.fill))
+        .fixedSize()
+    }
+}
+
 /// Click, then hold the modifiers you want together and let go.
 private struct ChordRecorder: View {
     @Binding var chord: ModifierKeys
@@ -191,7 +228,7 @@ private struct ChordRecorder: View {
                 }
             }
             .padding(5)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(recording ? Ink.well.opacity(0.35) : Color.black.opacity(0.08), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(recording ? Ink.well.opacity(0.35) : Ink.border, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(Press())

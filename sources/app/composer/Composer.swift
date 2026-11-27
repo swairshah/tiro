@@ -16,7 +16,6 @@ final class ComposerPanel: NSPanel {
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         sharingType = Debug.capturable ? .readOnly : .none
-        appearance = NSAppearance(named: .aqua)
         title = "Tiro note"
     }
 
@@ -40,12 +39,16 @@ final class ComposerPanel: NSPanel {
 ///     return                  keep it
 ///     press the keys twice    keep it, from anywhere
 ///     esc                     take back the last thing
+///     hold right option       say it (with Hearsay running)
 ///     shake                   let go of all of it
 @MainActor
 final class Composer {
     private let keeper: Keeper
     private let companion: Companion
     private let side = SideDrop()
+    private let voice = HearsayLink()
+    /// The note the words being said are for, even if it's kept before they arrive.
+    private var voiceDraft: Draft?
     private var panel: ComposerPanel?
     private var draft: Draft?
     private var stage = ComposerView.Stage()
@@ -64,6 +67,7 @@ final class Composer {
         // Wherever the one by the cursor goes away while a note's being taken, it goes to the side.
         companion.handsOver = { [weak self] center in self?.wait(from: center) ?? false }
         side.onClick = { [weak self] center in self?.open(at: CGPoint(x: center.x - ComposerLayout.width - 60, y: center.y + 14)) }
+        voice.onEvent = { [weak self] event in self?.hearing(event) }
     }
 
     /// A note is being taken, whether its line is open or it's waiting at the side.
@@ -116,6 +120,7 @@ final class Composer {
         self.draft = draft
         keptKeys = takingKeys
         draft.pickUp(window, clip: clip, glance: glance)
+        voice.hold()
         open(at: point)
     }
 
@@ -124,6 +129,40 @@ final class Composer {
         if isOpen { return companion.hide(animated: true) }
         companion.added(sheet: sheet ?? draft.pictures.last?.preview, hint: "\(what) · esc takes it back")
         catchEscape?(3.5) { [weak self] in self?.takeBack() }
+    }
+
+    // MARK: - Talking
+
+    /// Hearsay's key, held while a note's open.
+    private func hearing(_ event: HearsayLink.Event) {
+        switch event {
+        case .listening:
+            voiceDraft = draft
+            show(.listening)
+        case .writing:
+            show(.writing)
+        case .heard(let words):
+            let target = voiceDraft ?? draft
+            voiceDraft = nil
+            show(nil)
+            guard let target else { return }
+            target.say(words)
+            // It was kept (or let go of) while the words were on their way.
+            guard target === draft else { return target.isDropped ? () : companion.say("added what you said", for: 1.6) }
+            isOpen ? stage.say("heard you") : added("heard you", sheet: nil)
+        case .missed(let why):
+            voiceDraft = nil
+            show(nil)
+            guard why != nil, draft != nil else { return }
+            isOpen ? stage.say("didn't catch that") : companion.say("didn't catch that", for: 1.6)
+        }
+    }
+
+    private func show(_ hearing: Hearing?) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            stage.hearing = hearing
+            side.state.hearing = hearing
+        }
     }
 
     // MARK: - The line
@@ -227,6 +266,7 @@ final class Composer {
         guard let draft else { return }
         pressedAgain()
         self.draft = nil
+        voice.release()
         draft.finish()
         let preview = (draft.pictures.last { $0.isClip } ?? draft.pictures.last)?.preview
         let center = closeLine(happily: true) ?? (side.isVisible ? side.center : nil)
@@ -244,6 +284,7 @@ final class Composer {
         guard let draft else { return }
         guard let what = draft.takeBack(), !draft.isEmpty else {
             self.draft = nil
+            voice.release()
             draft.drop()
             closeLine()
             side.hide()
@@ -262,6 +303,7 @@ final class Composer {
     func discard() {
         guard let draft else { return }
         self.draft = nil
+        voice.release()
         letGo = draft.drop() ?? letGo
         closeLine()
         side.hide()
@@ -280,6 +322,7 @@ final class Composer {
     func flush() {
         guard let draft else { return }
         self.draft = nil
+        voice.release()
         draft.isEmpty ? _ = draft.drop() : draft.finish()
     }
 }

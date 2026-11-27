@@ -56,23 +56,28 @@ struct PlaceIcon: View {
         let text: String
         let hue: Double
         let size: CGFloat
+        @Environment(\.colorScheme) private var scheme
 
         var body: some View {
+            let bg = scheme == .dark
+                ? Color(hue: hue, saturation: 0.35, brightness: 0.26)
+                : Color(hue: hue, saturation: 0.17, brightness: 0.95)
+            let fg = scheme == .dark
+                ? Color(hue: hue, saturation: 0.45, brightness: 0.88)
+                : Color(hue: hue, saturation: 0.55, brightness: 0.48)
             RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-                .fill(Color(hue: hue, saturation: 0.17, brightness: 0.95))
-                .overlay(Text(text).font(.system(size: size * 0.6, weight: .bold, design: .rounded)).foregroundStyle(Color(hue: hue, saturation: 0.55, brightness: 0.48)))
+                .fill(bg)
+                .overlay(Text(text).font(.system(size: size * 0.6, weight: .bold, design: .rounded)).foregroundStyle(fg))
         }
     }
 }
 
-/// The mark as a flat shape, eyes cut out.
+/// The pencil mark as a flat silhouette with ferrule and collar cutouts.
 struct DropMarkShape: Shape {
     func path(in rect: CGRect) -> Path {
         let body = DropMark.path(DropMark.body(), fitting: rect)
-        let t = DropMark.transform(fitting: rect)
-        var transform = t
-        let eyes = DropMark.eyes().copy(using: &transform) ?? DropMark.eyes()
-        return Path(body.subtracting(eyes))
+        let cutouts = DropMark.path(DropMark.monochromeCutouts(), fitting: rect)
+        return Path(body.subtracting(cutouts))
     }
 }
 
@@ -190,7 +195,10 @@ struct NoteText: View {
 }
 
 enum Found {
-    static let color = Color(red: 1.0, green: 0.93, blue: 0.62)
+    static let color = Color(nsColor: .adaptive(
+        light: .rgb(1.0, 0.93, 0.62),
+        dark: .rgb(0.85, 0.65, 0.15, 0.36)
+    ))
 }
 
 /// Where a search found its words, when that wasn't in the note itself.
@@ -242,7 +250,7 @@ struct TagChip: View {
             .foregroundStyle(selected ? Color.white : Ink.secondary)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(selected ? Ink.well : (hovering && action != nil ? Color(white: 0.90) : Ink.fill)))
+            .background(Capsule().fill(selected ? Ink.well : (hovering && action != nil ? Ink.fillStrong : Ink.fill)))
             .contentShape(Capsule())
         }
         .buttonStyle(Press())
@@ -262,7 +270,9 @@ struct Nothing: View {
         VStack(spacing: 0) {
             WatchingDrop(size: 64, mood: mood)
             Text(title).font(.system(size: 16, weight: .semibold)).tracking(-0.2).foregroundStyle(Ink.primary).padding(.top, 18)
-            Text(line).font(.system(size: 13)).lineSpacing(2).multilineTextAlignment(.center).foregroundStyle(Ink.secondary).padding(.top, 5).frame(maxWidth: 320)
+            if !line.isEmpty {
+                Text(line).font(.system(size: 13)).lineSpacing(2).multilineTextAlignment(.center).foregroundStyle(Ink.secondary).padding(.top, 5).frame(maxWidth: 320)
+            }
             if !keys.isEmpty { KeyChips(keys: keys).padding(.top, 16) }
         }
         .padding(.bottom, 60)
