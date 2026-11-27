@@ -1,113 +1,94 @@
+import Combine
+@preconcurrency import CoreGraphics
 import SwiftUI
 
-/// Tiro, drawn: a glossy drop of ink that blinks, looks about, and has a few feelings.
+/// Tiro, drawn: a small, bright stubby vintage pencil that leans with motion, perks up when
+/// listening or clipping, and settles gently when resting.
 struct DropView: View {
     enum Mood: Equatable { case awake, happy, asleep, wide }
 
-    /// Height of the drop, tip included.
+    /// Outer box size; the pencil sits slightly smaller and lighter inside it.
     var size: CGFloat = 28
     var mood: Mood = .awake
-    /// Where the eyes look: -1…1 each way.
+    /// Where the pointer or motion is pulling: -1…1 each way.
     var look: CGVector = .zero
-    /// Light eyes on ink, or (for a pale surface that is ink itself) the other way round.
     var shadow = true
 
-    @State private var blinking = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var r: CGFloat { size / DropMark.bounds.height }
+    // Bright, lively vintage pencil palette
+    private static let yellowHighlight = Color(red: 1.00, green: 0.89, blue: 0.45)
+    private static let yellowBody = Color(red: 0.99, green: 0.77, blue: 0.16)
+    private static let yellowShade = Color(red: 0.91, green: 0.62, blue: 0.06)
+    private static let eraserCoral = Color(red: 0.94, green: 0.36, blue: 0.26)
+    private static let ferruleCream = Color(red: 0.99, green: 0.96, blue: 0.89)
+    private static let woodBirch = Color(red: 0.99, green: 0.92, blue: 0.78)
+    private static let outline = Color(red: 0.25, green: 0.15, blue: 0.09)
+
+    private var tiltDegrees: Double {
+        if reduceMotion { return 0 }
+        let base: Double
+        switch mood {
+        case .awake: base = 0
+        case .wide: base = -7
+        case .happy: base = -11
+        case .asleep: base = 12
+        }
+        return base + Double(clamp(look.dx)) * 5.0
+    }
+
+    private var scaleFactor: CGFloat {
+        switch mood {
+        case .wide: return 1.08
+        case .happy: return 1.06
+        case .asleep: return 0.96
+        case .awake: return 1.0
+        }
+    }
 
     var body: some View {
+        let visual = size * 0.78
+        let stroke = max(0.85, visual * 0.044)
         ZStack {
+            PartShape(path: DropMark.barrel()).fill(Self.yellowBody)
+            PartShape(path: DropMark.barrelHighlight()).fill(Self.yellowHighlight)
+            PartShape(path: DropMark.barrelShade()).fill(Self.yellowShade)
+            PartShape(path: DropMark.ferrule()).fill(Self.ferruleCream)
+            PartShape(path: DropMark.eraser()).fill(Self.eraserCoral)
+            PartShape(path: DropMark.woodCone()).fill(Self.woodBirch)
+            PartShape(path: DropMark.graphite()).fill(Self.outline)
+
+            PartShape(path: DropMark.detailLines())
+                .stroke(Self.outline.opacity(0.85), style: StrokeStyle(lineWidth: stroke * 0.8, lineCap: .round, lineJoin: .round))
             BodyShape()
-                .fill(LinearGradient(colors: [Color(red: 0.30, green: 0.36, blue: 0.48), Color(red: 0.13, green: 0.16, blue: 0.23)], startPoint: .topLeading, endPoint: .bottomTrailing))
-            // Light from above: a soft bloom on the shoulder, and a lit rim.
-            Ellipse()
-                .fill(.white.opacity(0.34))
-                .frame(width: r * 0.62, height: r * 0.34)
-                .rotationEffect(.degrees(-42))
-                .blur(radius: r * 0.12)
-                .offset(x: -r * 0.34, y: -r * 0.26)
-                .mask(BodyShape())
-            BodyShape()
-                .stroke(LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0)], startPoint: .topLeading, endPoint: .center), lineWidth: max(0.6, r * 0.05))
-                .mask(BodyShape())
-            face
+                .stroke(Self.outline, style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
         }
-        .frame(width: r * 2, height: size)
-        .shadow(color: Theme.slate.opacity(shadow ? 0.28 : 0), radius: r * 0.22, x: 0, y: r * 0.16)
-        .task { await blink() }
+        .padding(stroke * 0.6)
+        .frame(width: visual, height: visual)
+        .frame(width: size, height: size)
+        .scaleEffect(scaleFactor)
+        .rotationEffect(.degrees(tiltDegrees), anchor: .bottomLeading)
+        .opacity(mood == .asleep ? 0.84 : 1)
+        .shadow(color: Self.outline.opacity(shadow ? 0.16 : 0), radius: visual * 0.12, x: 0, y: visual * 0.08)
+        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: mood)
+        .animation(.spring(response: 0.22, dampingFraction: 0.82), value: look)
         .accessibilityHidden(true)
     }
 
-    private var face: some View {
-        // The drop's own centre sits below the frame's: the tip takes the room above it.
-        let center = CGPoint(x: r - DropMark.bounds.midX * r, y: -DropMark.bounds.minY * r)
-        return ZStack {
-            ForEach(0..<2, id: \.self) { i in
-                let c = DropMark.eyeCenters[i]
-                eye
-                    .rotationEffect(.radians(DropMark.eyeTilt))
-                    .position(x: center.x + (c.x + clamp(look.dx) * 0.13) * r, y: center.y + (c.y + 0.06 + clamp(look.dy) * 0.13) * r)
-            }
-        }
-        .animation(.spring(response: 0.22, dampingFraction: 0.8), value: look)
-        .animation(.spring(response: 0.24, dampingFraction: 0.66), value: mood)
-    }
-
-    private var eye: some View {
-        let open = CGSize(width: DropMark.eyeSize.width * r, height: DropMark.eyeSize.height * r)
-        return ZStack {
-            switch mood {
-            case .awake, .wide:
-                Capsule()
-                    .fill(.white)
-                    .frame(width: open.width * (mood == .wide ? 1.14 : 1), height: open.height * (mood == .wide ? 1.12 : 1))
-                    .scaleEffect(y: blinking ? 0.1 : 1)
-                    .transition(.opacity)
-            case .happy, .asleep:
-                EyeArc(up: mood == .happy)
-                    .stroke(.white.opacity(mood == .asleep ? 0.85 : 1), style: StrokeStyle(lineWidth: max(1.1, r * 0.13), lineCap: .round))
-                    .frame(width: open.width * 1.25, height: open.width * 0.62)
-                    .transition(.opacity)
-            }
-        }
-    }
-
     private func clamp(_ v: CGFloat) -> CGFloat { min(1, max(-1, v)) }
-
-    private func blink() async {
-        guard !reduceMotion else { return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(Double.random(in: 2.2...5.2)))
-            // Now and then, twice.
-            for _ in 0..<(Int.random(in: 0..<5) == 0 ? 2 : 1) {
-                withAnimation(.easeIn(duration: 0.06)) { blinking = true }
-                try? await Task.sleep(for: .milliseconds(95))
-                withAnimation(.easeOut(duration: 0.10)) { blinking = false }
-                try? await Task.sleep(for: .milliseconds(140))
-            }
-        }
-    }
 
     struct BodyShape: Shape {
         func path(in rect: CGRect) -> Path { Path(DropMark.path(DropMark.body(), fitting: rect)) }
     }
 
-    private struct EyeArc: Shape {
-        let up: Bool
-        func path(in rect: CGRect) -> Path {
-            Path { p in
-                let y = up ? rect.maxY : rect.minY
-                p.move(to: CGPoint(x: rect.minX, y: y))
-                p.addQuadCurve(to: CGPoint(x: rect.maxX, y: y), control: CGPoint(x: rect.midX, y: up ? rect.minY - rect.height * 0.7 : rect.maxY + rect.height * 0.5))
-            }
-        }
+    private struct PartShape: Shape {
+        let path: CGPath
+        func path(in rect: CGRect) -> Path { Path(DropMark.path(path, fitting: rect)) }
     }
 }
 
-/// Tiro sitting somewhere in a window, watching the pointer. Dozes off when nothing has moved for
-/// a while and wakes when it does.
+/// Tiro sitting somewhere in a window, watching the pointer. Settles down when nothing has moved
+/// for a while and perks up when it does.
 struct WatchingDrop: View {
     var size: CGFloat
     var mood: DropView.Mood = .awake
