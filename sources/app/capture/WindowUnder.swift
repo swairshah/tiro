@@ -17,6 +17,9 @@ struct WindowInfo: Equatable, Sendable {
         all().first { $0.frame.contains(point) }
     }
 
+    /// An app's windows, frontmost first.
+    static func windows(of pid: pid_t) -> [WindowInfo] { all().filter { $0.pid == pid } }
+
     /// The front app's front window, for notes started away from the cursor.
     static func front() -> WindowInfo? {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }

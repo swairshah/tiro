@@ -158,8 +158,11 @@ struct ComposerView: View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 14) {
-                    ForEach(draft.captures) { capture in
-                        CaptureRow(capture: capture, draft: draft).transition(.opacity.combined(with: .move(edge: .bottom)))
+                    let captures = draft.captures
+                    ForEach(Array(captures.enumerated()), id: \.element.id) { i, capture in
+                        // Each page named once, however much was picked up or said there.
+                        CaptureRow(capture: capture, draft: draft, showsPlace: i == 0 || !Timeline.samePlace(captures[i - 1].source, capture.source))
+                            .transition(.opacity.combined(with: .move(edge: .bottom)))
                     }
                 }
                 .padding(.horizontal, 14)
@@ -190,15 +193,18 @@ struct ComposerView: View {
 private struct CaptureRow: View {
     let capture: Draft.Capture
     @ObservedObject var draft: Draft
+    var showsPlace = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                PlaceIcon(source: capture.source, size: 14)
-                Text(capture.source.reading ?? capture.source.place).font(Theme.font(11.5, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+            if showsPlace {
+                HStack(spacing: 5) {
+                    PlaceIcon(source: capture.source, size: 14)
+                    Text(capture.source.reading ?? capture.source.place).font(Theme.font(11.5, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+                }
+                .help([capture.source.url, capture.source.subject, capture.source.author].compactMap { $0 }.joined(separator: "\n"))
             }
-            .help([capture.source.url, capture.source.subject, capture.source.author].compactMap { $0 }.joined(separator: "\n"))
-            if let facts = capture.source.facts, !facts.isEmpty {
+            if showsPlace, let facts = capture.source.facts, !facts.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(facts.prefix(4)) { fact in
                         (Text(fact.label + "  ").foregroundStyle(Theme.muted.opacity(0.75)) + Text(fact.value).foregroundStyle(Theme.muted))
@@ -208,6 +214,7 @@ private struct CaptureRow: View {
                 .padding(.leading, 19)
             }
             if let quote = capture.quote { QuoteBlock(text: quote, lines: 3, onRemove: { draft.removeQuote(of: capture) }, font: Theme.font(12)) }
+            if let said = capture.said { SaidLine(text: said, lines: 4, font: Theme.font(12)) }
             if !capture.pictures.isEmpty {
                 HStack(spacing: 12) {
                     ForEach(Array(capture.pictures.enumerated()), id: \.element.id) { i, picture in
@@ -330,5 +337,20 @@ struct GlassButton: View {
         .onHover { hover = $0 }
         .help(help)
         .accessibilityLabel(help)
+    }
+}
+
+/// Words said aloud, behind a small wave.
+struct SaidLine: View {
+    let text: String
+    var lines: Int?
+    var font = Theme.font(13)
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Image(systemName: "waveform").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.muted).accessibilityLabel("Said")
+            Text(text).font(font).foregroundStyle(Theme.text).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

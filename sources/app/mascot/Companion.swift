@@ -20,13 +20,15 @@ final class CompanionState: ObservableObject {
     @Published var place: String?
     @Published var icon: NSImage?
     @Published var hint: String?
+    /// Words just said into the note, shown a moment so you see they landed.
+    @Published var words: String?
     @Published var sheet: NSImage?
     /// Where it's being pulled, for the eyes and the lean.
     @Published var motion = CGVector.zero
 }
 
 enum CompanionLayout {
-    static let panel = CGSize(width: 300, height: 150)
+    static let panel = CGSize(width: 330, height: 170)
     static let inset: CGFloat = 30
     static let drop: CGFloat = 30
     /// From the cursor's hot spot to the drop's top-left corner.
@@ -69,7 +71,11 @@ struct CompanionView: View {
                     drop
                     VStack(alignment: .leading, spacing: 5) {
                         if state.phase == .ready, let place = state.place { PlaceLabel(icon: state.icon, text: place).transition(label) }
-                        if let hint = state.hint { HintLabel(text: hint).transition(label) }
+                        if let words = state.words {
+                            WordsLabel(words: words, hint: state.hint).transition(.scale(scale: 0.6, anchor: .topLeading).combined(with: .opacity))
+                        } else if let hint = state.hint {
+                            HintLabel(text: hint).transition(label)
+                        }
                     }
                     // Under the sheet it's carrying, else beside the drop.
                     .padding(.top, carrying ? 62 : 8)
@@ -83,6 +89,7 @@ struct CompanionView: View {
         .animation(.spring(response: 0.28, dampingFraction: 0.62), value: state.phase)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: state.place)
         .animation(.easeOut(duration: 0.18), value: state.hint)
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: state.words)
     }
 
     private var carrying: Bool { state.sheet != nil && (state.phase == .carrying || state.phase == .drinking) }
@@ -162,6 +169,34 @@ private struct HintLabel: View {
     }
 }
 
+/// What was said, a few lines of it, with the hint beneath.
+private struct WordsLabel: View {
+    let words: String
+    let hint: String?
+    private let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(words)
+                .font(Theme.font(12, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .lineLimit(4)
+                .truncationMode(.tail)
+                .frame(maxWidth: 220, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if let hint {
+                Text(hint).font(Theme.font(10.5, weight: .medium)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+            }
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(shape.fill(Theme.pillFill))
+        .glassEffect(.regular, in: shape)
+        .overlay(shape.strokeBorder(Theme.hairlineStrong, lineWidth: 0.5))
+        .background(CardShadow(shape: shape, lift: 0.35))
+    }
+}
+
 private extension View {
     /// Translucent plate so it reads over anything on screen.
     func pill() -> some View {
@@ -234,6 +269,20 @@ final class Companion {
         after(1.75, mine) { $0.hide() }
     }
 
+    /// Words were just said into a note: they show a moment, a few lines of them, then fold down
+    /// to the hint before it goes back to waiting.
+    func heard(_ words: String, hint: String) {
+        begin(at: nil)
+        let mine = generation
+        state.place = nil
+        state.sheet = nil
+        state.hint = hint
+        state.words = words
+        state.phase = .carrying
+        after(3.2, mine) { $0.state.words = nil }
+        after(4.4, mine) { $0.hide() }
+    }
+
     /// Asked whenever the companion is about to go, with where its drop is: true if something
     /// else takes over from there.
     var handsOver: ((CGPoint) -> Bool)?
@@ -256,6 +305,7 @@ final class Companion {
                              y: panel.frame.maxY - CompanionLayout.inset - CompanionLayout.drop / 2)
         let animated = animated && !(handsOver?(center) ?? false)
         state.hint = nil
+        state.words = nil
         state.phase = .hidden
         let mine = generation
         after(animated ? 0.35 : 0, mine) {
@@ -276,6 +326,7 @@ final class Companion {
 
     private func begin(at dropTopLeft: CGPoint?) {
         generation += 1
+        state.words = nil
         if let p = dropTopLeft {
             position = CGPoint(x: p.x - CompanionLayout.inset, y: p.y + CompanionLayout.inset - CompanionLayout.panel.height)
         } else if timer == nil {

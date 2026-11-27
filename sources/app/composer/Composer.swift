@@ -33,12 +33,13 @@ final class ComposerPanel: NSPanel {
 
 /// Runs the note being taken, from the first press of the keys until it's kept or let go.
 ///
-///     press the keys          start; later, add what's selected (or come back to write)
+///     press the keys          start; later, add what's selected or the picture under the
+///                             pointer (or, with neither, come back to write)
 ///     hold and drag           add a clip
 ///     click back on the page  put the line away; Tiro waits at the side
 ///     return                  keep it
 ///     press the keys twice    keep it, from anywhere
-///     esc                     take back the last thing
+///     esc                     take back the last thing (in the line: put it away)
 ///     hold right option       say it (with Hearsay running)
 ///     shake                   let go of all of it
 @MainActor
@@ -49,8 +50,14 @@ final class Composer {
     private let voice = HearsayLink()
     /// The note the words being said are for, even if it's kept before they arrive.
     private var voiceDraft: Draft?
+    /// When the words on their way began to be said: they go there among the rest.
+    private var speechBegan: Date?
     private var panel: ComposerPanel?
-    private var draft: Draft?
+    private var draft: Draft? {
+        didSet { if (draft == nil) != (oldValue == nil) { onInProgress?(draft != nil) } }
+    }
+    /// A note started, or the last one ended.
+    var onInProgress: ((Bool) -> Void)?
     private var stage = ComposerView.Stage()
     private var keptKeys = true
     /// A press that's waiting to see whether it's the first of two.
@@ -87,17 +94,26 @@ final class Composer {
         if isKey { return tuck() }
         pending?.cancel()
         let reading = window.map { window in glance ?? Task { await ContextReader.read(window, glance: nil) } }
+        let image = Task { await Self.picture(at: point) }
         pending = Task {
             try? await Task.sleep(for: .seconds(ChordDetector.doubleWindow + 0.02))
             guard !Task.isCancelled else { return }
             guard let window, let found = await reading?.value else { return open(at: point) }
             guard !Task.isCancelled else { return }
             guard self.draft === draft else { return companion.hide() }
-            let selected = found.selection.map { !draft.has(quote: $0) } ?? false
-            let elsewhere = !draft.has(page: found.source)
-            if selected || elsewhere { draft.pickUp(window, glance: Task { found }) }
-            // Something selected is added without stopping to write about it; press again to.
-            selected ? added("added", sheet: nil) : open(at: point)
+            // What's selected is added without stopping to write about it; then the picture
+            // pointed at; with neither, it's time to write.
+            if let selection = found.selection, !draft.has(quote: selection) {
+                draft.pickUp(window, glance: Task { found })
+                return added("highlighted", sheet: nil)
+            }
+            if let picture = await image.value {
+                guard !Task.isCancelled, self.draft === draft else { return }
+                draft.pickUp(window, clip: picture, glance: Task { found })
+                return added("added the picture", sheet: draft.captures.last?.pictures.last?.preview)
+            }
+            if !draft.has(page: found.source) { draft.pickUp(window, glance: Task { found }) }
+            open(at: point)
         }
     }
 
@@ -119,15 +135,36 @@ final class Composer {
         let draft = Draft(keeper: keeper)
         self.draft = draft
         keptKeys = takingKeys
-        draft.pickUp(window, clip: clip, glance: glance)
+        // Started on a picture, with nothing selected: the picture is the first thing in it.
+        let image = clip == nil ? Task { await Self.picture(at: point) } : nil
+        let reading = glance ?? window.map { window in Task { await ContextReader.read(window, glance: nil) } }
+        draft.pickUp(window, clip: clip, glance: reading)
         voice.hold()
         open(at: point)
+        guard let image, let window, let reading else { return }
+        Task {
+            let found = await reading.value
+            guard found.selection == nil, let picture = await image.value, self.draft === draft else { return }
+            draft.pickUp(window, clip: picture, glance: Task { found })
+            if isOpen { stage.say("added the picture") }
+        }
+    }
+
+    /// The picture the pointer is on (AppKit coordinates), as it shows on screen.
+    private static func picture(at point: CGPoint) async -> CGImage? {
+        let spot = NSScreen.flip(point)
+        guard let rect = await Task.detached(operation: { ImageUnder.frame(at: spot) }).value,
+              let screen = NSScreen.containing(point) else { return nil }
+        let bounds = CGRect(origin: NSScreen.flip(CGPoint(x: screen.frame.minX, y: screen.frame.maxY)), size: screen.frame.size)
+        let visible = rect.intersection(bounds)
+        guard visible.width >= 24, visible.height >= 24 else { return nil }
+        return await ScreenGrabber.region(visible, on: screen.displayID)
     }
 
     private func added(_ what: String, sheet: NSImage?) {
         guard let draft else { return }
         if isOpen { return companion.hide(animated: true) }
-        companion.added(sheet: sheet ?? draft.pictures.last?.preview, hint: "\(what) · esc takes it back")
+        companion.added(sheet: sheet ?? draft.pictures.last?.preview, hint: what)
         catchEscape?(3.5) { [weak self] in self?.takeBack() }
     }
 
@@ -138,20 +175,36 @@ final class Composer {
         switch event {
         case .listening:
             voiceDraft = draft
+            speechBegan = Date()
             show(.listening)
         case .writing:
             show(.writing)
         case .heard(let words):
             let target = voiceDraft ?? draft
+            let began = speechBegan ?? Date()
             voiceDraft = nil
+            speechBegan = nil
             show(nil)
             guard let target else { return }
-            target.say(words)
+            // Hearsay's own screenshots come as "[Figure 1]": pictures, where they were taken.
+            for (i, part) in Spoken.parts(words).enumerated() {
+                let at = began.addingTimeInterval(Double(i) * 0.001)
+                switch part {
+                case .words(let said): target.say(said, at: at)
+                case .figure(let path):
+                    if let image = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) { target.show(image, at: at) }
+                }
+            }
+            let words = Spoken.parts(words).compactMap { if case .words(let w) = $0 { w } else { nil } }.joined(separator: " ")
+            guard !words.isEmpty else { return target === draft ? added("added the picture", sheet: nil) : () }
             // It was kept (or let go of) while the words were on their way.
-            guard target === draft else { return target.isDropped ? () : companion.say("added what you said", for: 1.6) }
-            isOpen ? stage.say("heard you") : added("heard you", sheet: nil)
+            guard target === draft else { return target.isDropped ? () : companion.heard(words, hint: "added to the note") }
+            if isOpen { return stage.say("heard you") }
+            companion.heard(words, hint: "added")
+            catchEscape?(4.4) { [weak self] in self?.takeBack() }
         case .missed(let why):
             voiceDraft = nil
+            speechBegan = nil
             show(nil)
             guard why != nil, draft != nil else { return }
             isOpen ? stage.say("didn't catch that") : companion.say("didn't catch that", for: 1.6)
@@ -177,7 +230,7 @@ final class Composer {
         let view = ComposerView(
             draft: draft, stage: stage,
             onKeep: { [weak self] in self?.keep() },
-            onEscape: { [weak self] in self?.takeBack() },
+            onEscape: { [weak self] in self?.putAway() },
             onDiscard: { [weak self] in self?.discard() },
             onHeight: { [weak self, weak panel] height in
                 guard let panel else { return }
@@ -213,6 +266,22 @@ final class Composer {
         if keptKeys { panel.makeKey() }
         withAnimation(.spring(response: 0.36, dampingFraction: 0.76)) { stage.open = true }
     }
+
+    /// Esc in the line: back to reading, the note waiting at the side; or, with nothing in it
+    /// yet, no note at all.
+    func putAway() {
+        guard let draft else { return }
+        guard draft.isUntouched else { return tuck() }
+        self.draft = nil
+        voice.release()
+        _ = draft.drop()
+        closeLine()
+        side.hide()
+        companion.hide()
+    }
+
+    /// Hearsay is listening or writing down what was said for this note.
+    var isHearing: Bool { voice.isBusy }
 
     /// Put the line away; the note waits at the side.
     func tuck() {
@@ -276,6 +345,28 @@ final class Composer {
                 self?.companion.noted(sheet: preview, hint: "noted", from: center.map { CGPoint(x: $0.x - CompanionLayout.drop / 2, y: $0.y + CompanionLayout.drop / 2) })
                 self?.onKept?()
             }
+        }
+    }
+
+    /// The keys pressed twice. With a note open, that keeps it. With none, the first of the two
+    /// started one: kept if it caught something (what was selected), quietly gone if not.
+    func pressedTwice() {
+        guard let draft else { return }
+        guard Date().timeIntervalSince(draft.startedAt) < 2 else { return keep() }
+        pressedAgain()
+        Task {
+            // What was selected comes with the first look at the page, a moment after the press.
+            for _ in 0..<20 where draft.isReading && draft.captures.first?.quote == nil {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard self.draft === draft else { return }
+            guard draft.isUntouched else { return keep() }
+            self.draft = nil
+            voice.release()
+            _ = draft.drop()
+            closeLine()
+            side.hide()
+            companion.hide()
         }
     }
 

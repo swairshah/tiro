@@ -8,8 +8,21 @@ enum Debug {
     static let capturable = ProcessInfo.processInfo.environment["TIRO_CAPTURABLE"] == "1"
     private static let logging = ProcessInfo.processInfo.environment["TIRO_DEBUG"] == "1"
 
+    /// Also written to ~/Library/Logs/Tiro.log, for reading without Console.
+    static let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Tiro.log")
+
     static func log(_ message: @autoclosure () -> String) {
-        if logging { NSLog("[Tiro] %@", message()) }
+        guard logging else { return }
+        let line = message()
+        NSLog("[Tiro] %@", line)
+        let stamped = Data("\(Date().formatted(.iso8601)) \(line)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(stamped)
+            try? handle.close()
+        } else {
+            try? stamped.write(to: file)
+        }
     }
 }
 

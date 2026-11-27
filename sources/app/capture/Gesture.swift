@@ -23,6 +23,13 @@ final class Gesture {
     /// The pointer moved, buttons up, no keys held.
     var onMove: ((CGPoint) -> Void)?
 
+    /// ⌘⇧4, taken from macOS, and so from whatever else watches for screenshots, while
+    /// `takesScreenshots` says so. ⌘⇧3 stays macOS's.
+    var onScreenshot: (() -> Void)?
+    var takesScreenshots: () -> Bool = { false }
+    /// ⌥4 (Hearsay's screenshot key) too.
+    var takesOptionFour: () -> Bool = { false }
+
     private var detector = ChordDetector(chord: Preferences.shared.chord)
     private var monitors: [Any] = []
     private var tap: CFMachPort?
@@ -39,6 +46,7 @@ final class Gesture {
             NSEvent.addLocalMonitorForEvents(matching: events) { handle($0); return $0 },
         ].compactMap { $0 }
         installTap()
+        installScreenshotTap()
     }
 
     func stop() {
@@ -173,6 +181,46 @@ final class Gesture {
         default:
             return false
         }
+    }
+
+    // MARK: - Screenshot keys
+
+    private var screenshotTap: CFMachPort?
+
+    /// At the HID level, so the keys are gone before macOS's own screenshot shortcut sees them.
+    private func installScreenshotTap() {
+        let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let gesture = Unmanaged<Gesture>.fromOpaque(refcon).takeUnretainedValue()
+            return MainActor.assumeIsolated { gesture.screenshotKey(type, event) } ? nil : Unmanaged.passUnretained(event)
+        }
+        guard let tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: mask,
+                                          callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()) else {
+            Debug.log("no screenshot-key tap (accessibility=\(AXIsProcessTrusted()))")
+            return
+        }
+        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+        CGEvent.tapEnable(tap: tap, enable: true)
+        Debug.log("screenshot-key tap on")
+        screenshotTap = tap
+    }
+
+    private func screenshotKey(_ type: CGEventType, _ event: CGEvent) -> Bool {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let screenshotTap { CGEvent.tapEnable(tap: screenshotTap, enable: true) }
+            return false
+        }
+        let flags = event.flags, code = event.getIntegerValueField(.keyboardEventKeycode)
+        guard !isPaused, code == 21 else { return false }
+        let commandShift = flags.contains([.maskCommand, .maskShift]) && flags.isDisjoint(with: [.maskControl, .maskAlternate])
+        let option = flags.contains(.maskAlternate) && flags.isDisjoint(with: [.maskCommand, .maskShift, .maskControl])
+        guard commandShift ? takesScreenshots() : (option && takesOptionFour()) else { return false }
+        Debug.log("\(commandShift ? "⌘⇧4" : "⌥4") \(type == .keyDown ? "down" : "up")")
+        if type == .keyDown, event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.onScreenshot?() } }
+        }
+        return true
     }
 
     private func endDrag(cancelled: Bool) {

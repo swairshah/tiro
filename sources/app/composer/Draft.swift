@@ -32,13 +32,19 @@ final class Draft: ObservableObject {
     /// One thing picked up: a page, with what was selected on it, or a clip of one.
     struct Capture: Identifiable {
         let id = UUID()
-        let at = Date()
+        var at = Date()
         var source: NoteSource
         var quote: String?
         var pictures: [Picture] = []
         var pageText: String?
+        /// Words said aloud, through Hearsay.
+        var said: String?
+        /// The page's article, cleaned up for reading.
+        var article: Article?
 
         var isClip: Bool { pictures.contains(where: \.isClip) }
+        /// The page's own picture, for context.
+        var pageShot: Picture? { pictures.first { !$0.isClip } }
     }
 
     private enum State { case open, kept, dropped }
@@ -57,6 +63,7 @@ final class Draft: ObservableObject {
     private var onDisk = false
     private var writtenPictures: Set<UUID> = []
     private var writtenText: String?
+    private var writtenArticles: String?
     private var pictureCount = (pages: 0, clips: 0)
 
     init(keeper: Keeper) { self.keeper = keeper }
@@ -78,6 +85,10 @@ final class Draft: ObservableObject {
     var isEmpty: Bool { gathering.isEmpty }
     var isReading: Bool { readings > 0 }
     var isDropped: Bool { state == .dropped }
+    /// Nothing in it but the page it was started on.
+    var isUntouched: Bool {
+        isBlank && captures.count <= 1 && captures.allSatisfy { $0.quote == nil && !$0.isClip && $0.said == nil }
+    }
     var canPutBack: Bool { gathering.canPutBack }
     /// Where it was taken last: what a line typed now is most likely about.
     var latest: NoteSource { captures.last?.source ?? .desktop }
@@ -109,8 +120,8 @@ final class Draft: ObservableObject {
         guard let window else { return }
         let preferences = Preferences.shared
         let secretive = Privacy.isSecretive(bundle: window.bundle)
-        // A clip added to a page already pictured doesn't need the whole page again.
-        let wantsPage = preferences.keepPicture && !secretive && (clip == nil || isFirst)
+        // One picture of each page, for context: not again for each thing picked up on it.
+        let wantsPage = preferences.keepPicture && !secretive && !pictured(window.source, except: id)
         readings += 1
         Task {
             defer { readings -= 1 }
@@ -126,30 +137,63 @@ final class Draft: ObservableObject {
                 }
                 if isFirst, let url = found.source.url { earlier = keeper.notes(onPage: url).filter { $0.id != self.id } }
             }
-            if let image = await shot, state != .dropped {
+            if let image = await shot, state != .dropped, !pictured(found.source, except: id) {
                 let page = picture(image, isClip: false)
                 withAnimation(.spring(response: 0.4, dampingFraction: 0.72)) { gathering.update(id) { $0.pictures.insert(page, at: 0) } }
             }
             settled()
-            guard preferences.keepText, !secretive, clip == nil || isFirst else { return }
+            // Each page read once, however many things are picked up on it.
+            let read = captures.contains { $0.id != id && $0.pageText != nil && Timeline.samePlace($0.source, found.source) }
+            guard preferences.keepText, !secretive, !read else { return }
             var words = found.text
             if words == nil { words = await ContextReader.pageText(window) }
             gathering.update(id) { $0.pageText = words }
             settled()
+            // Then, in no hurry, the article on it, as a reader would show it.
+            guard found.source.kind == .web, let url = found.source.url,
+                  let article = await Articles.read(url: url, bundle: window.bundle, askBrowser: preferences.askBrowser, window: window),
+                  state != .dropped else { return }
+            gathering.update(id) {
+                $0.article = article
+                $0.pageText = article.text
+            }
+            settled()
         }
     }
 
-    /// Words said aloud (through Hearsay), after what's typed: one thing, for esc to take back.
-    /// They still count once the note's kept, if they were on their way; not once it's let go.
-    func say(_ words: String) {
+    /// Words said aloud (through Hearsay), where they were said among the rest: one thing, for esc
+    /// to take back. They still count once the note's kept, if they were on their way; not once
+    /// it's let go.
+    func say(_ words: String, at time: Date = Date()) {
+        add(Capture(at: time, source: source(at: time), said: words), at: time)
+    }
+
+    /// A picture taken while talking (Hearsay's screenshot key), where it was taken.
+    func show(_ image: CGImage, at time: Date) {
+        add(Capture(at: time, source: source(at: time), pictures: [picture(image, isClip: true)]), at: time)
+    }
+
+    /// What was being looked at, at that time.
+    private func source(at time: Date) -> NoteSource {
+        captures.last { $0.at <= time && $0.said == nil }?.source ?? latest
+    }
+
+    private func add(_ capture: Capture, at time: Date) {
         guard state != .dropped else { return }
-        let typed = gathering.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        // A thought of its own after a finished sentence; otherwise it carries on the one being written.
-        let gap = typed.isEmpty ? "" : (typed.last.map { ".!?".contains($0) } == true ? "\n\n" : " ")
+        // Never before the first: that's what the note was started on.
+        let index = captures.firstIndex { $0.at > time }.map { max($0, 1) }
         gathering.pause()
-        withAnimation(.easeOut(duration: 0.2)) { gathering.type(typed + gap + words) }
-        gathering.pause()
+        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { gathering.add(capture, at: index) }
         state == .kept ? write() : changed()
+    }
+
+    /// The page already has its picture.
+    private func pictured(_ source: NoteSource, except id: UUID) -> Bool {
+        captures.contains { capture in
+            guard capture.id != id, capture.pageShot != nil else { return false }
+            if source.url == nil, capture.source.url != nil { return capture.source.bundle == source.bundle && capture.source.window == source.window }
+            return Timeline.samePlace(capture.source, source)
+        }
     }
 
     /// A picture from the clipboard.
@@ -180,7 +224,8 @@ final class Draft: ObservableObject {
         case .text: return "words"
         case .item(let capture):
             forget(capture.pictures)
-            return capture.isClip ? "the clip" : (capture.quote != nil ? "the selection" : "the page")
+            if capture.said != nil { return "what you said" }
+            return capture.isClip ? "the picture" : (capture.quote != nil ? "the highlight" : "the page")
         }
     }
 
@@ -245,7 +290,7 @@ final class Draft: ObservableObject {
         return Note(
             id: id, text: text.trimmingCharacters(in: .newlines), createdAt: startedAt, updatedAt: Date(), source: first?.source ?? .desktop,
             quote: first?.quote, images: pictures.map(\.name),
-            pieces: captures.dropFirst().map { NotePiece(at: $0.at, source: $0.source, quote: $0.quote, images: $0.pictures.map(\.name)) }
+            pieces: captures.dropFirst().map { NotePiece(at: $0.at, source: $0.source, quote: $0.quote, images: $0.pictures.map(\.name), said: $0.said) }
         )
     }
 
@@ -267,6 +312,12 @@ final class Draft: ObservableObject {
         if Preferences.shared.keepText, !words.isEmpty, words != writtenText {
             writtenText = words
             keeper.attach([(NoteFile.pageText, Data(words.utf8))], to: note)
+        }
+        var read = Set<String>()
+        let articles = captures.compactMap(\.article).filter { read.insert(Page.key($0.url)).inserted }.map(\.page).joined(separator: "\n")
+        if Preferences.shared.keepText, !articles.isEmpty, articles != writtenArticles {
+            writtenArticles = articles
+            keeper.attach([(NoteFile.pageHTML, Data(articles.utf8))], to: note)
         }
     }
 

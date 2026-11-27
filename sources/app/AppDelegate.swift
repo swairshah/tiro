@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import Combine
 import SwiftUI
 import TiroCore
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let companion = Companion()
     private let gesture = Gesture()
     private let clip = ClipOverlay()
+    private let picker = RegionPicker()
     private lazy var composer = Composer(keeper: keeper, companion: companion)
     private lazy var model = LibraryModel(keeper: keeper)
     private lazy var library = LibraryWindowController(model: model, openSettings: { [weak self] in self?.showSettings() })
@@ -30,6 +32,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let fonts = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") {
             CTFontManagerRegisterFontURLs(fonts as CFArray, .process, true, nil)
         }
+        // Left switched off by a Tiro that didn't get to put it back.
+        SystemShortcut.giveBack()
         setupMenu()
         setupMainMenu()
         connect()
@@ -56,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         composer.flush()
         gesture.stop()
+        SystemShortcut.giveBack()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -108,7 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.composer.tuck() }.store(in: &subscriptions)
         gesture.onDouble = { [weak self] in
             guard let self else { return }
-            self.composer.inProgress ? self.composer.keep() : self.companion.hide()
+            self.composer.inProgress ? self.composer.pressedTwice() : self.companion.hide()
         }
         gesture.onClipBegan = { [weak self] point in
             self?.companion.clipping()
@@ -116,6 +121,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         gesture.onClipMoved = { [weak self] point in self?.clip.move(to: point) }
         gesture.onClipEnded = { [weak self] point in self?.clipped(at: point) }
+        // While a note's open, the screenshot keys add to it.
+        gesture.takesScreenshots = { [weak self] in self?.composer.inProgress ?? false }
+        // ⌥4 is Hearsay's while it's taking dictation; otherwise, with a note open, it's Tiro's.
+        gesture.takesOptionFour = { [weak self] in guard let self else { return false }; return self.composer.inProgress && !self.composer.isHearing }
+        composer.onInProgress = { open in open ? SystemShortcut.borrow() : SystemShortcut.giveBack() }
+        gesture.onScreenshot = { [weak self] in self?.drawClip() }
 
         Preferences.shared.$chord.dropFirst().sink { [weak self] chord in self?.gesture.use(chord) }.store(in: &subscriptions)
         settingsModel.onAllow = { [weak self] in self?.stepAside() }
@@ -172,6 +183,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if shake.feed(x: point.x, y: point.y, at: CACurrentMediaTime()) { composer.discard() }
     }
 
+    /// ⌘⇧4 while a note's open: drag around something to clip it into the note.
+    private func drawClip() {
+        guard !picker.isPicking else { return }
+        Debug.log("picking a region")
+        picker.pick { [weak self] rect, screen in
+            guard let self, let rect, let screen else { return Debug.log("no region") }
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            let window = WindowInfo.under(center)
+            Task {
+                let image = await ScreenGrabber.region(rect, on: screen.displayID)
+                Debug.log("region \(Int(rect.width))×\(Int(rect.height)) → \(image == nil ? "no picture" : "picture")")
+                if image == nil { self.companion.say("allow Screen Recording to clip") }
+                self.composer.clip(image, at: NSScreen.flip(center), window: window)
+            }
+        }
+    }
+
     private func clipped(at point: CGPoint) {
         let screen = clip.screen
         guard let rect = clip.end(), let screen else {
@@ -196,7 +224,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
-        statusItem.menu = menu
+        // Not attached: a click opens the library, and only a right-click the menu.
+        statusMenu = menu
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(statusClicked)
+        statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
     }
 
     /// The spiral-bound steno pad mark, sized for the menu bar and tinted by it.
@@ -216,6 +248,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (delay, open) in [(0.0, false), (0.16, true), (0.34, false), (0.5, true)] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { self.statusItem.button?.image = Self.glyph(eyesOpen: open) } }
         }
+    }
+
+    private var statusMenu: NSMenu?
+
+    /// Click: the library. Right-click (or control-click): the menu.
+    @objc private func statusClicked() {
+        let event = NSApp.currentEvent
+        let wantsMenu = event?.type == .rightMouseDown || event?.modifierFlags.contains(.control) == true
+        wantsMenu ? showStatusMenu() : library.show()
+    }
+
+    private func showStatusMenu() {
+        guard let statusMenu, let button = statusItem.button else { return }
+        statusItem.menu = statusMenu
+        button.performClick(nil)
+        statusItem.menu = nil
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -350,6 +398,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "quiet": break
         case "selftest": selfTest(pictures: argument)
         case "hearsay": hearsayTest()
+        case "timeline": timelineSample(picture: argument)
+        case "render":
+            // A note already in the library (TIRO_HOME), drawn into TIRO_OUT as the library shows it.
+            guard let note = keeper.note(argument), let out = ProcessInfo.processInfo.environment["TIRO_OUT"] else { exit(2) }
+            Task {
+                let folder = keeper.library.folder(for: note)
+                for name in note.images { for pixels in [230, 1000] { _ = await Thumbnails.shared.load(folder.appendingPathComponent(name), pixels) } }
+                let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 560, height: 1500), styleMask: [.borderless], backing: .buffered, defer: false)
+                window.appearance = NSAppearance(named: .aqua)
+                let hosting = NSHostingView(rootView: DetailView(note: note, model: model).background(Color(white: 0.93)))
+                hosting.frame = NSRect(x: 0, y: 0, width: 560, height: 1500)
+                window.contentView = hosting
+                try? await Task.sleep(for: .seconds(4))
+                // Web views don't draw into this: the page readers show as blank space.
+                if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
+                    hosting.cacheDisplay(in: hosting.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + "/note.png"))
+                }
+                exit(0)
+            }
+        case "article": articleSample(url: argument)
+        case "axarticle":
+            // The page in that app's front window, rebuilt from Accessibility and read as an article.
+            Task {
+                let parts = argument.split(separator: ":", maxSplits: 1).map(String.init)
+                guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: parts[0]).first else { print("no app"); exit(0) }
+                var found: (WindowInfo, String)?
+                for window in WindowInfo.windows(of: app.processIdentifier) {
+                    let url = await ContextReader.read(window, askBrowser: false).source.url
+                    print("window: \(url ?? "-")")
+                    if let url, parts.count < 2 || url.contains(parts[1]) { found = (window, url); break }
+                }
+                guard let (window, url) = found, let html = await ContextReader.pageHTML(window) else { print("no page"); exit(0) }
+                print("\(url)\naccessibility html: \(html.count) chars")
+                guard let article = await Articles.read(url: url, bundle: nil, askBrowser: false, window: window) else { print("no article"); exit(0) }
+                print("title: \(article.title ?? "-")\ntext: \(article.text.count) chars, pictures: \(article.html.components(separatedBy: "<img").count - 1)")
+                print(String(article.text.prefix(600)))
+                if let out = ProcessInfo.processInfo.environment["TIRO_OUT"] { try? article.page.write(toFile: out + "/ax-page.html", atomically: true, encoding: .utf8) }
+                exit(0)
+            }
+        case "shortcut":
+            // Borrow macOS's ⌘⇧4 and give it back, saying what macOS reports each time.
+            print("before: \(SystemShortcut.isOn)")
+            SystemShortcut.borrow()
+            print("borrowed: \(SystemShortcut.isBorrowed), on: \(SystemShortcut.isOn)")
+            SystemShortcut.giveBack()
+            print("given back, on: \(SystemShortcut.isOn)")
+            exit(0)
         case "interpret":
             // Every window on screen that some interpreter knows, as it would be noted.
             for pid in Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.map(\.processIdentifier)) {
@@ -388,16 +484,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             draft.pickUp(nil)
             await wait(1)
             check("a first look alone isn't a file", files().isEmpty)
+            check("and pressing twice would leave nothing", draft.isUntouched)
             draft.text = "compare these"
             await wait(1.2)
             check("typing makes one", files() == ["note.md"])
+            check("and it's no longer untouched", !draft.isUntouched)
             draft.paste(image)
             draft.paste(image)
             await wait(1.5)
             check("clips are written", files().filter { $0.hasPrefix("clip") } == ["clip-1.png", "clip-2.png"])
             check("as pieces", keeper.note(draft.id)?.pieces.count == 2)
             renderSample(draft)
-            check("esc takes back a clip", draft.takeBack() == "the clip")
+            check("esc takes back a clip", draft.takeBack() == "the picture")
             await wait(1.5)
             check("and its file", !files().contains("clip-2.png"))
             draft.putBack()
@@ -411,6 +509,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             check("shake lets go of it all", files().isEmpty && dropped != nil)
             if let dropped { keeper.restore(dropped.note, from: dropped.trashed) }
             check("and it can be brought back", keeper.note(draft.id) != nil)
+            let talked = Draft(keeper: keeper)
+            talked.pickUp(nil)
+            let began = Date()
+            talked.paste(image)
+            talked.say("about this picture", at: began.addingTimeInterval(-0.5))
+            check("words go where they were said", talked.captures.map { $0.said != nil } == [false, true, false])
+            _ = talked.drop()
             let kept = Draft(keeper: keeper)
             kept.pickUp(nil, clip: image)
             kept.finish()
@@ -441,18 +546,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             link.hold()
             await wait(2.5)
             check("listens, writes, hears", Array(heard.prefix(3)) == ["listening", "writing", "heard"])
-            check("what's said follows what's typed", draft.text == "First thought.\n\nsaid this")
-            check("esc takes back what was said", draft.takeBack() == "words" && draft.text == "First thought.")
+            check("what's said is its own thing, after what's typed", draft.text == "First thought." && draft.captures.last?.said == "said this")
+            check("esc takes back what was said", draft.takeBack() == "what you said" && draft.captures.allSatisfy { $0.said == nil })
             while heard.last != "listening" { await wait(0.05) }
             link.release()
             check("a note done mid-sentence waits for the words", link.isBusy)
             if let out = ProcessInfo.processInfo.environment["TIRO_OUT"] {
                 renderSide(hearing: .listening, sheet: nil, to: URL(fileURLWithPath: out).appendingPathComponent("side-listening.png"))
+                let words = CompanionState()
+                words.phase = .carrying
+                words.hint = "added"
+                words.words = "The second half of the paper argues that sparse attention only helps once the context is long enough to amortise the routing, which matches what we saw last week."
+                render(CompanionView(state: words), CompanionLayout.panel, to: URL(fileURLWithPath: out).appendingPathComponent("heard.png"))
             }
             draft.finish()
             await wait(2.5)
-            check("and they still arrive", draft.text == "First thought.\n\nand this")
+            check("and they still arrive", keeper.note(draft.id)?.said == ["and this"])
             check("then the route is given back", !link.isBusy && heard.suffix(2) == ["writing", "heard"])
+            exit(0)
+        }
+    }
+
+    /// A note gathered from two pages, drawn into TIRO_OUT as the library shows it.
+    private func timelineSample(picture path: String) {
+        guard let out = ProcessInfo.processInfo.environment["TIRO_OUT"], let data = FileManager.default.contents(atPath: path) else { exit(2) }
+        let t0 = Date().addingTimeInterval(-120)
+        let article = NoteSource(kind: .web, app: "Google Chrome", url: "https://worksinprogress.co/issue/architect", title: "The greatest architect you’ve never heard of is in Pakistan", site: "Works in Progress")
+        let post = NoteSource(kind: .web, app: "Google Chrome", url: "https://x.com/CompleteSkeptic/status/1", title: "(KV) Cache Rules Everything Around Me", site: "X", subject: "@CompleteSkeptic")
+        let note = Note(text: "", createdAt: t0, source: article, images: ["screenshot.jpg", "clip-1.png", "screenshot-2.jpg"], pieces: [
+            NotePiece(at: t0 + 8, source: article, quote: "Kamil Khan Mumtaz, a Pakistani architect widely admired in his home country but almost invisible abroad."),
+            NotePiece(at: t0 + 20, source: article, images: ["clip-1.png"]),
+            NotePiece(at: t0 + 24, source: article, said: "Look at the painted dome, all of it done by hand."),
+            NotePiece(at: t0 + 60, source: post, quote: "(KV) Cache Rules Everything Around Me", images: ["screenshot-2.jpg"]),
+            NotePiece(at: t0 + 70, source: post, said: "Cache reads are most of what an agent costs."),
+        ])
+        keeper.save(note)
+        keeper.attach(["screenshot.jpg", "clip-1.png", "screenshot-2.jpg"].map { ($0, data) }, to: note)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            MainActor.assumeIsolated {
+                // A window that's never shown never loads its pictures: load them first.
+                Task {
+                    let folder = self.keeper.library.folder(for: note)
+                    for name in note.images { for pixels in [230, 1000] { _ = await Thumbnails.shared.load(folder.appendingPathComponent(name), pixels) } }
+                    self.render(DetailView(note: note, model: self.model), CGSize(width: 560, height: 1000), to: URL(fileURLWithPath: out).appendingPathComponent("timeline.png"))
+                    exit(0)
+                }
+            }
+        }
+    }
+
+    /// What the reader makes of a page: printed, and drawn into TIRO_OUT.
+    private func articleSample(url: String) {
+        Task {
+            guard let article = await Articles.read(url: url, bundle: nil, askBrowser: false) else {
+                print("no article")
+                exit(0)
+            }
+            print("title: \(article.title ?? "-")\nbyline: \(article.byline ?? "-")\nsite: \(article.siteName ?? "-")\npublished: \(article.published ?? "-")\ntext: \(article.text.count) chars")
+            print(String(article.text.prefix(400)))
+            guard let out = ProcessInfo.processInfo.environment["TIRO_OUT"] else { exit(0) }
+            try? article.page.write(toFile: out + "/page.html", atomically: true, encoding: .utf8)
+            let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: 520, height: 1600), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .aqua)
+            let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 520, height: 1600))
+            window.contentView = web
+            web.loadHTMLString(ReaderView.document(article.page), baseURL: URL(string: "https://tiro.invalid/"))
+            try? await Task.sleep(for: .seconds(4))
+            let image = try? await web.takeSnapshot(configuration: nil)
+            if let tiff = image?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out + "/reader.png"))
+            }
             exit(0)
         }
     }
@@ -463,10 +626,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         side.count = 1
         side.sheet = sheet
         side.hearing = hearing
-        let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: SideDrop.size.width, height: SideDrop.size.height), styleMask: [.borderless], backing: .buffered, defer: false)
+        render(SideDropView(state: side, onClick: {}), SideDrop.size, to: url)
+    }
+
+    private func render(_ view: some View, _ size: CGSize, to url: URL) {
+        let window = NSWindow(contentRect: NSRect(x: -9000, y: -9000, width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: .aqua)
-        let hosting = NSHostingView(rootView: SideDropView(state: side, onClick: {}).background(Color(white: 0.93)))
-        hosting.frame = NSRect(origin: .zero, size: SideDrop.size)
+        let hosting = NSHostingView(rootView: view.background(Color(white: 0.93)))
+        hosting.frame = NSRect(origin: .zero, size: size)
         window.contentView = hosting
         hosting.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.5))
