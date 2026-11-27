@@ -34,6 +34,14 @@ enum ContextReader {
         }
     }
 
+    /// The page in the window as HTML, rebuilt from what it tells Accessibility: what the browser
+    /// shows, signed in and all, with no need to ask the browser for it.
+    static func pageHTML(_ window: WindowInfo) async -> String? {
+        await withCheckedContinuation { done in
+            queue.async { done.resume(returning: htmlNow(window)) }
+        }
+    }
+
     // MARK: - Reading
 
     private static func readNow(_ info: WindowInfo, askBrowser: Bool) -> Reading {
@@ -184,6 +192,81 @@ enum ContextReader {
         return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
     }
 
+    private static func htmlNow(_ info: WindowInfo) -> String? {
+        guard AXIsProcessTrusted(), !Privacy.isSecretive(bundle: info.bundle) else { return nil }
+        let app = element(pid: info.pid)
+        guard let window = axWindow(of: app, matching: info), let web = webArea(in: window) else { return nil }
+        var walk = HTMLWalk(deadline: Date().addingTimeInterval(4))
+        walk.visit(web, depth: 0)
+        guard walk.length > 200 else { return nil }
+        let title = (string(web, kAXTitleAttribute) ?? info.title ?? "").replacingOccurrences(of: "<", with: "&lt;")
+        return "<!doctype html><html><head><title>\(title)</title></head><body>\(walk.html)</body></html>"
+    }
+
+    /// Rebuilds a page's HTML from its accessibility: headings, paragraphs, lists, quotes, links and
+    /// pictures (with their addresses). Controls, menus and the site's own navigation are left out.
+    private struct HTMLWalk {
+        let deadline: Date
+        var html = ""
+        var nodes = 0
+        var length = 0
+
+        private static let skipped: Set<String> = [
+            "AXButton", "AXTextField", "AXTextArea", "AXMenu", "AXMenuBar", "AXMenuButton", "AXPopUpButton", "AXCheckBox",
+            "AXRadioButton", "AXComboBox", "AXSlider", "AXToolbar", "AXTabGroup", "AXSearchField", "AXDisclosureTriangle",
+        ]
+        private static let furniture: Set<String> = ["AXLandmarkNavigation", "AXLandmarkBanner", "AXLandmarkContentInfo", "AXLandmarkSearch", "AXLandmarkComplementary"]
+        private static let tags: [String: String] = [
+            "AXList": "ul", "AXListItem": "li", "AXBlockquote": "blockquote", "AXTable": "table", "AXRow": "tr", "AXCell": "td",
+            "AXGroup": "div", "AXArticle": "article", "AXParagraph": "p", "AXDefinitionList": "dl",
+        ]
+        private static let attributes = [kAXRoleAttribute, kAXSubroleAttribute, kAXValueAttribute, kAXChildrenAttribute, "AXURL", kAXDescriptionAttribute] as CFArray
+
+        mutating func visit(_ element: AXUIElement, depth: Int) {
+            nodes += 1
+            guard nodes < 9000, length < 120_000, depth < 70, Date() < deadline else { return }
+            var values: CFArray?
+            guard AXUIElementCopyMultipleAttributeValues(element, Self.attributes, [], &values) == .success,
+                  let list = values as? [AnyObject], list.count == 6 else { return }
+            let role = list[0] as? String ?? "", subrole = list[1] as? String ?? ""
+            if Self.skipped.contains(role) || Self.furniture.contains(subrole) { return }
+            let url = (list[4] as? URL)?.absoluteString ?? (list[4] as? String)
+            switch role {
+            case "AXStaticText":
+                if let text = list[2] as? String { add(Self.escape(text)); length += text.count }
+                return
+            case "AXImage":
+                // Pictures worth keeping: ones with an address, not icons drawn in CSS.
+                if let url, url.hasPrefix("http") {
+                    add("<img src=\"\(Self.escape(url))\" alt=\"\(Self.escape(list[5] as? String ?? ""))\">")
+                }
+                return
+            default: break
+            }
+            let children = (list[3] as? [AnyObject] ?? []).compactMap(ContextReader.asElement)
+            let open: String, close: String
+            if role == "AXHeading" {
+                let level = min(6, max(1, (list[2] as? NSNumber)?.intValue ?? 2))
+                (open, close) = ("<h\(level)>", "</h\(level)>")
+            } else if role == "AXLink", let url, url.hasPrefix("http") {
+                (open, close) = ("<a href=\"\(Self.escape(url))\">", "</a>")
+            } else if let tag = Self.tags[role] {
+                (open, close) = ("<\(tag)>", "</\(tag)>")
+            } else {
+                (open, close) = ("", "")
+            }
+            add(open)
+            for child in children { visit(child, depth: depth + 1) }
+            add(close)
+        }
+
+        private mutating func add(_ s: String) { html += s }
+
+        private static func escape(_ s: String) -> String {
+            s.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+        }
+    }
+
     /// Reads a page in order: runs of text joined into lines, a new line for each block, headings marked.
     private struct Walk {
         let deadline: Date
@@ -330,6 +413,18 @@ enum BrowserScript {
         }
         guard let json = run(script) else { return nil }
         return try? JSONDecoder().decode(Details.self, from: Data(json.utf8))
+    }
+
+    /// The page as the browser has it now: after its scripts ran, and signed in.
+    static func html(_ bundle: String) -> String? {
+        let js = "document.documentElement.outerHTML"
+        if Browsers.safari.contains(bundle) {
+            return run("tell application id \"\(bundle)\" to return do JavaScript \"\(js)\" in front document")
+        }
+        if Browsers.chromium.contains(bundle) {
+            return run("tell application id \"\(bundle)\" to return execute active tab of front window javascript \"\(js)\"")
+        }
+        return nil
     }
 
     /// In a process of its own: AppleScript in-process wants the main thread, and may wait on a dialog.

@@ -25,6 +25,8 @@ cp "$BIN/tiro" "$APP/Contents/Resources/bin/tiro"
 cp resources/Info.plist "$APP/Contents/Info.plist"
 cp resources/app-icon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R resources/fonts "$APP/Contents/Resources/Fonts"
+cp resources/js/Readability.js "$APP/Contents/Resources/Readability.js"
+cp -R resources/icons "$APP/Contents/Resources/Icons"
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 echo -n "APPL????" > "$APP/Contents/PkgInfo"
 
