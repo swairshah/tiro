@@ -13,19 +13,26 @@ struct NoteRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: compact ? 12 : 18) {
-            VStack(alignment: .leading, spacing: 9) {
-                heading
-                if !note.isBlank { NoteText(text: note.text, found: model.words, lines: 7) }
+            VStack(alignment: .leading, spacing: 7) {
+                if !note.isBlank { NoteText(text: note.text, found: model.words, size: 15, lines: 7) }
                 if let quote = note.quote {
-                    QuoteBlock(text: quote, lines: note.isBlank ? 5 : 2, font: .system(size: 13), found: model.words)
-                }
-                if !note.pieces.isEmpty {
-                    Text(gathered).font(.system(size: 12)).foregroundStyle(Ink.faint).lineLimit(1)
+                    QuoteBlock(text: quote, lines: note.isBlank ? 5 : 2, font: .system(size: 13.5), found: model.words)
                 }
                 SnippetText(hit: hit)
                 if !extraTags.isEmpty {
                     FlowLayout(spacing: 5) { ForEach(extraTags, id: \.self) { TagChip(tag: $0) } }
                 }
+                HStack(spacing: 6) {
+                    PlaceIcon(source: note.source, size: 13)
+                    Text(note.source.place).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Ink.faint).lineLimit(1).layoutPriority(1)
+                    if let reading = reading {
+                        Text(reading).font(.system(size: 11.5)).foregroundStyle(Ink.faint.opacity(0.8)).lineLimit(1).truncationMode(.tail)
+                    }
+                    if !note.pieces.isEmpty {
+                        Text("· \(gathered)").font(.system(size: 11.5)).foregroundStyle(Ink.faint).lineLimit(1)
+                    }
+                }
+                .padding(.top, 1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             let pictures = model.keeper.pictures(of: note)
@@ -72,16 +79,6 @@ struct NoteRow: View {
         for source in note.pieces.map(\.source) where !places.contains(source.place) { places.append(source.place) }
         let more = "and \(note.pieces.count) more"
         return places == [note.source.place] ? more : more + ", from " + ListFormatter.localizedString(byJoining: places)
-    }
-
-    private var heading: some View {
-        HStack(spacing: 6) {
-            PlaceIcon(source: note.source, size: 16)
-            Text(note.source.place).font(.system(size: 12, weight: .medium)).foregroundStyle(Ink.secondary).lineLimit(1).layoutPriority(1)
-            if let reading = reading {
-                Text(reading).font(.system(size: 12)).foregroundStyle(Ink.faint).lineLimit(1).truncationMode(.tail)
-            }
-        }
     }
 }
 

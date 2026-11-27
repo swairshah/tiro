@@ -9,7 +9,8 @@ struct DetailView: View {
     @State private var text = ""
     @State private var saving: DispatchWorkItem?
     @State private var editorHeight: CGFloat = 60
-    @State private var showsPage = false
+    @State private var showsPage = true
+    @State private var showsDetails = false
     @State private var copied = false
 
     private let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
@@ -24,9 +25,10 @@ struct DetailView: View {
                     editor
                     if let quote = note.quote { QuoteBlock(text: quote, font: .system(size: 13.5)).textSelection(.enabled) }
                     pieces
-                    facts
+                    tagsRow
                     pageText
                     related
+                    facts
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 4)
@@ -201,41 +203,56 @@ struct DetailView: View {
         }
     }
 
-    private var facts: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            fact("Noted", "\(note.createdAt.formatted(.dateTime.weekday(.wide).month(.wide).day().year())) at \(DayName.time(note.createdAt))")
-            if note.updatedAt.timeIntervalSince(note.createdAt) > 120 { fact("Edited", note.updatedAt.formatted(.relative(presentation: .named))) }
-            if let url = note.source.url, note.source.kind == .web {
-                fact("Page", url.replacingOccurrences(of: #"^https?://(www\.)?"#, with: "", options: .regularExpression))
-            }
-            ForEach(note.source.facts ?? []) { fact($0.label, $0.value) }
-            if let app = note.source.app, note.source.kind != .app || note.source.window != nil { fact("App", app) }
-            if let window = note.source.window, window != note.source.title, note.source.kind != .web { fact("Window", window) }
-            if let summary = note.source.summary { fact("About", summary) }
-            if !note.tags.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    factLabel("Tags")
-                    FlowLayout(spacing: 5) {
-                        ForEach(note.tags, id: \.self) { tag in
-                            TagChip(tag: tag) {
-                                model.clearSearch()
-                                model.tag = tag
-                            }
-                        }
+    @ViewBuilder private var tagsRow: some View {
+        if !note.tags.isEmpty {
+            FlowLayout(spacing: 5) {
+                ForEach(note.tags, id: \.self) { tag in
+                    TagChip(tag: tag) {
+                        model.clearSearch()
+                        model.tag = tag
                     }
                 }
             }
         }
     }
 
+    private var facts: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { showsDetails.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text("Details").font(.system(size: 12, weight: .medium))
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(showsDetails ? 90 : 0))
+                }
+                .foregroundStyle(Ink.faint)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showsDetails {
+                VStack(alignment: .leading, spacing: 6) {
+                    fact("Noted", "\(note.createdAt.formatted(.dateTime.weekday(.wide).month(.wide).day().year())) at \(DayName.time(note.createdAt))")
+                    if note.updatedAt.timeIntervalSince(note.createdAt) > 120 { fact("Edited", note.updatedAt.formatted(.relative(presentation: .named))) }
+                    if let url = note.source.url, note.source.kind == .web {
+                        fact("Page", url.replacingOccurrences(of: #"^https?://(www\.)?"#, with: "", options: .regularExpression))
+                    }
+                    ForEach(note.source.facts ?? []) { fact($0.label, $0.value) }
+                    if let app = note.source.app, note.source.kind != .app || note.source.window != nil { fact("App", app) }
+                    if let window = note.source.window, window != note.source.title, note.source.kind != .web { fact("Window", window) }
+                    if let summary = note.source.summary { fact("About", summary) }
+                }
+                .padding(.top, 2)
+                .transition(.opacity)
+            }
+        }
+    }
+
     private func factLabel(_ label: String) -> some View {
-        Text(label).font(.system(size: 12)).foregroundStyle(Ink.faint).frame(width: 66, alignment: .leading)
+        Text(label).font(.system(size: 11.5)).foregroundStyle(Ink.faint).frame(width: 66, alignment: .leading)
     }
 
     private func fact(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             factLabel(label)
-            Text(value).font(.system(size: 12.5)).foregroundStyle(Ink.secondary).lineLimit(4).truncationMode(.middle).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            Text(value).font(.system(size: 11.5)).foregroundStyle(Ink.secondary).lineLimit(4).truncationMode(.middle).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
