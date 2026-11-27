@@ -77,6 +77,7 @@ final class Draft: ObservableObject {
     var isBlank: Bool { gathering.isBlank }
     var isEmpty: Bool { gathering.isEmpty }
     var isReading: Bool { readings > 0 }
+    var isDropped: Bool { state == .dropped }
     var canPutBack: Bool { gathering.canPutBack }
     /// Where it was taken last: what a line typed now is most likely about.
     var latest: NoteSource { captures.last?.source ?? .desktop }
@@ -136,6 +137,19 @@ final class Draft: ObservableObject {
             gathering.update(id) { $0.pageText = words }
             settled()
         }
+    }
+
+    /// Words said aloud (through Hearsay), after what's typed: one thing, for esc to take back.
+    /// They still count once the note's kept, if they were on their way; not once it's let go.
+    func say(_ words: String) {
+        guard state != .dropped else { return }
+        let typed = gathering.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A thought of its own after a finished sentence; otherwise it carries on the one being written.
+        let gap = typed.isEmpty ? "" : (typed.last.map { ".!?".contains($0) } == true ? "\n\n" : " ")
+        gathering.pause()
+        withAnimation(.easeOut(duration: 0.2)) { gathering.type(typed + gap + words) }
+        gathering.pause()
+        state == .kept ? write() : changed()
     }
 
     /// A picture from the clipboard.

@@ -10,6 +10,7 @@ Named after [Tiro](https://en.wikipedia.org/wiki/Marcus_Tullius_Tiro), Cicero's 
 
 - **Start:** press right `⇧` and right `⌥` together and let go. A line to write on unrolls from the drop.
 - **Add to it:** click back on the page and Tiro goes to wait at the side of the screen, following you to other screens and Spaces. Select something and press the keys again to add it, on that page or any other. Hold the keys and drag to add a clip. `⌘V` in the line adds a picture from the clipboard. Press the keys with nothing new selected, or click Tiro, to write more.
+- **Say it:** with [Hearsay](https://github.com/swairshah/hearsay) running, hold right `⌥` while a note is open and what you say goes into the note, even while you read in another app. Tiro listens at the side until you let go. `esc` takes it back like anything else.
 - **Save it:** press the keys twice, from anywhere, or `return` in the line (`⇧ return` starts another line).
 - **Take back the last thing:** `esc` in the line, or within a few seconds of adding something. `⌘Z` puts it back.
 - **Let go of all of it:** shake the cursor. It goes to the Trash; menu bar → Bring Back.
@@ -18,7 +19,7 @@ Named after [Tiro](https://en.wikipedia.org/wiki/Marcus_Tullius_Tiro), Cicero's 
 
 Write `#tags` in the text. Search takes words, `"phrases"`, `-not`, `site:arxiv.org`, `app:Xcode`, `#tag`, `on:yesterday`, `since:7d`, `before:2026-11-01`, `has:quote`.
 
-If you use Hearsay (hold right `⌥` to talk), press `⇧` first, or pick other keys in Settings.
+Hearsay's key is right `⌥` too. Pressing `⇧` first, or both within half a second, is Tiro's; holding `⌥` alone is Hearsay's. Turn off talking into notes in Settings to have Hearsay type at the cursor as usual.
 
 ## What a note keeps
 
