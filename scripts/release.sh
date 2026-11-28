@@ -31,8 +31,7 @@ codesign --force --options runtime --timestamp --entitlements resources/entitlem
 codesign --verify --strict --verbose=2 "$APP"
 
 notarize() {
-  xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$TEAM_ID" --wait
-  xcrun stapler staple "$1"
+  xcrun notarytool submit "$1" --apple-id "$APPLE_ID" --password "$APPLE_APP_PASSWORD" --team-id "$TEAM_ID" --wait | tee /dev/stderr | grep "status: Accepted" >/dev/null
 }
 
 if $NOTARIZE; then
@@ -54,7 +53,10 @@ create-dmg \
   --hide-extension "Tiro.app" \
   "$DMG" "$APP" >/dev/null
 codesign --force --timestamp --sign "$IDENTITY" "$DMG"
-$NOTARIZE && notarize "$DMG"
+if $NOTARIZE; then
+  notarize "$DMG"
+  xcrun stapler staple "$DMG"
+fi
 
 echo "released: $DMG"
 shasum -a 256 "$DMG"
