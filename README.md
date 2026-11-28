@@ -14,6 +14,8 @@ Named after [Tiro](https://en.wikipedia.org/wiki/Marcus_Tullius_Tiro), Cicero's 
 brew install --cask swairshah/tap/tiro
 ```
 
+(If Homebrew asks you to trust the tap first, run `brew trust swairshah/tap` and try again.)
+
 This also puts the `tiro` command on your path. Or download the latest `.dmg` from [Releases](https://github.com/swairshah/tiro/releases) and drag Tiro to Applications.
 
 Tiro needs **macOS 26** (Tahoe). On first launch it asks for two permissions, and a short guide walks you through them:
