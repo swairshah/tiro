@@ -120,6 +120,24 @@ struct MarkdownEditor: NSViewRepresentable {
             return true
         }
 
+        /// A rounded block behind each code block, the width of the text.
+        override func drawBackground(in rect: NSRect) {
+            super.drawBackground(in: rect)
+            guard let storage = textStorage, let manager = layoutManager, let container = textContainer else { return }
+            let origin = textContainerOrigin, width = container.size.width - container.lineFragmentPadding * 2
+            storage.enumerateAttribute(MarkdownStyler.codeBlock, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+                guard value != nil else { return }
+                let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+                var box = manager.boundingRect(forGlyphRange: glyphs, in: container)
+                box.origin.x = container.lineFragmentPadding
+                box.size.width = width
+                box = box.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: 0, dy: -2)
+                guard box.intersects(rect) else { return }
+                Theme.slateNS.withAlphaComponent(0.08).setFill()
+                NSBezierPath(roundedRect: box, xRadius: 7, yRadius: 7).fill()
+            }
+        }
+
         override func draw(_ dirtyRect: NSRect) {
             super.draw(dirtyRect)
             guard string.isEmpty, !placeholder.isEmpty else { return }
@@ -171,6 +189,11 @@ struct MarkdownEditor: NSViewRepresentable {
                 parent.onCancel?()
                 return parent.onCancel != nil
             case #selector(NSResponder.insertNewline(_:)):
+                // In a code block return is a new line; ⌘return still keeps the note.
+                if Self.inCode(view) {
+                    view.insertText("\n", replacementRange: view.selectedRange())
+                    return true
+                }
                 if parent.returnSubmits, !(NSApp.currentEvent?.modifierFlags.contains(.shift) ?? false) {
                     parent.onSubmit?()
                     return true
@@ -178,6 +201,13 @@ struct MarkdownEditor: NSViewRepresentable {
                 return continueList(in: view)
             default:
                 return false
+            }
+        }
+
+        private static func inCode(_ view: NSTextView) -> Bool {
+            let caret = view.selectedRange().location
+            return MarkdownStyler.fences(in: view.string).contains { fence in
+                caret >= NSMaxRange(fence.open) && caret <= NSMaxRange(fence.whole) && (fence.close.map { caret <= $0.location } ?? true)
             }
         }
 
@@ -213,6 +243,41 @@ struct MarkdownStyler {
     static func font(_ size: CGFloat, _ weight: NSFont.Weight = .regular) -> NSFont {
         let name = weight == .semibold ? "Barlow-SemiBold" : (weight == .medium ? "Barlow-Medium" : "Barlow-Regular")
         return NSFont(name: name, size: size) ?? .systemFont(ofSize: size, weight: weight)
+    }
+
+    /// Code, in Google Sans Code (bundled), or the system's monospace without it.
+    static func code(_ size: CGFloat) -> NSFont {
+        NSFont(name: "GoogleSansCode-Regular", size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// Marks the text of a fenced code block, for the view to draw its block behind.
+    static let codeBlock = NSAttributedString.Key("tiro.codeBlock")
+
+    private static let codeParagraph: NSParagraphStyle = {
+        let p = NSMutableParagraphStyle()
+        p.lineSpacing = 1.5
+        p.firstLineHeadIndent = 10
+        p.headIndent = 10
+        p.tailIndent = -10
+        return p
+    }()
+
+    /// ```fenced``` blocks, the one still being written running to the end.
+    static func fences(in string: String) -> [(whole: NSRange, open: NSRange, close: NSRange?)] {
+        let ns = string as NSString
+        var out: [(NSRange, NSRange, NSRange?)] = []
+        var open: NSRange?
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: [.byLines, .substringNotRequired]) { _, line, _, _ in
+            guard ns.substring(with: line).trimmingCharacters(in: .whitespaces).hasPrefix("```") else { return }
+            if let start = open {
+                out.append((NSRange(location: start.location, length: NSMaxRange(line) - start.location), start, line))
+                open = nil
+            } else {
+                open = line
+            }
+        }
+        if let start = open { out.append((NSRange(location: start.location, length: ns.length - start.location), start, nil)) }
+        return out
     }
 
     private static let paragraph: NSParagraphStyle = {
@@ -280,7 +345,7 @@ struct MarkdownStyler {
             dim(m.range(at: 1)); dim(m.range(at: 3))
         }
         each(Self.code) { m in
-            storage.addAttributes([.font: NSFont.monospacedSystemFont(ofSize: size - 1.5, weight: .regular),
+            storage.addAttributes([.font: Self.code(size - 1.5),
                                    .backgroundColor: Theme.slateNS.withAlphaComponent(0.10)], range: m.range(at: 2))
             dim(m.range(at: 1)); dim(m.range(at: 3))
         }
@@ -293,6 +358,13 @@ struct MarkdownStyler {
         }
         for range in Tags.ranges(in: string) {
             storage.addAttributes([.foregroundColor: accent, .font: Self.font(size, .medium)], range: range)
+        }
+        // Inside a code block nothing is Markdown: it's set as it was typed, in its block.
+        for fence in Self.fences(in: string) {
+            storage.setAttributes([.font: Self.code(size - 1), .foregroundColor: Theme.textNS, .paragraphStyle: Self.codeParagraph, Self.codeBlock: true],
+                                  range: fence.whole)
+            dim(fence.open)
+            if let close = fence.close { dim(close) }
         }
         storage.endEditing()
     }

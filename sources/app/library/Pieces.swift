@@ -30,11 +30,9 @@ struct PlaceIcon: View {
         Group {
             switch kind {
             case .web:
-                if Page.isTwitter(host: host), let bird = Self.bird {
-                    // The bird, as it was.
-                    Image(nsImage: bird).resizable().interpolation(.high)
-                } else if let host, !host.isEmpty {
-                    SiteFavicon(host: host, size: size) { Tile(text: initial, hue: hue, size: size) }
+                if let host, !host.isEmpty {
+                    // Twitter with its bird, as it was.
+                    SiteFavicon(host: Page.isTwitter(host: host) ? Favicons.twitterBird : host, size: size) { Tile(text: initial, hue: hue, size: size) }
                 } else {
                     Tile(text: initial, hue: hue, size: size)
                 }
@@ -49,12 +47,6 @@ struct PlaceIcon: View {
         .frame(width: size, height: size)
         .accessibilityHidden(true)
     }
-
-    private static let bird: NSImage? = {
-        let bundled = Bundle.main.url(forResource: "twitter", withExtension: "png", subdirectory: "Icons")
-        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../resources/icons/twitter.png").standardized
-        return [bundled, here].compactMap { $0 }.lazy.compactMap { NSImage(contentsOf: $0) }.first
-    }()
 
     private var initial: String { String((name.first { $0.isLetter || $0.isNumber }) ?? "•").uppercased() }
 
@@ -100,6 +92,9 @@ final class Favicons {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
 
+    /// Stands for x.com and twitter.com: the bird Twitter still serves, not the X it shows now.
+    static let twitterBird = "twitter.bird"
+
     func cached(_ host: String) -> NSImage? {
         if let hit = cache.object(forKey: host as NSString) { return hit }
         let file = fileURL(for: host)
@@ -117,7 +112,7 @@ final class Favicons {
         let file = fileURL(for: host)
         let task = Task<NSImage?, Never> {
             let encoded = host.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? host
-            let candidates = [
+            let candidates = host == Self.twitterBird ? [URL(string: "https://abs.twimg.com/favicons/twitter.2.ico")].compactMap { $0 } : [
                 URL(string: "https://www.google.com/s2/favicons?domain=\(encoded)&sz=64"),
                 URL(string: "https://\(host)/favicon.ico"),
             ].compactMap { $0 }
@@ -273,6 +268,45 @@ struct NoteText: View {
     }
 
     private var styled: AttributedString {
+        // Code blocks as they were typed, in their own face; the rest as Markdown.
+        var out = AttributedString()
+        var prose: [Substring] = [], code: [Substring]?
+        func flushProse() {
+            guard !prose.isEmpty else { return }
+            if !out.characters.isEmpty { out += AttributedString("\n") }
+            out += markdown(prose.joined(separator: "\n"))
+            prose = []
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                if let block = code {
+                    flushProse()
+                    if !out.characters.isEmpty { out += AttributedString("\n") }
+                    out += codeBlock(block.joined(separator: "\n"))
+                    code = nil
+                } else {
+                    code = []
+                }
+            } else if code != nil {
+                code?.append(line)
+            } else {
+                prose.append(line)
+            }
+        }
+        if let code { prose.append("```"); prose += code }
+        flushProse()
+        Self.mark(&out, found)
+        return out
+    }
+
+    private func codeBlock(_ code: String) -> AttributedString {
+        var block = AttributedString(code)
+        block.font = .custom("GoogleSansCode-Regular", size: size - 1.5)
+        block.backgroundColor = Ink.hover
+        return block
+    }
+
+    private func markdown(_ text: String) -> AttributedString {
         // Headings and lists keep their words; the markers go.
         let tidy = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
             var line = String(line)
@@ -287,7 +321,9 @@ struct NoteText: View {
         for range in Tags.ranges(in: plain) {
             if let r = Range(range, in: plain), let a = Range(r, in: out) { out[a].foregroundColor = Ink.accent }
         }
-        Self.mark(&out, found)
+        for run in out.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            out[run.range].font = .custom("GoogleSansCode-Regular", size: size - 1.5)
+        }
         return out
     }
 
