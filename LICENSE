@@ -28,4 +28,9 @@ editor, cursor follower, small controls) and the shake detector are adapted from
 
 Copyright (c) 2026 Rima Cao
 
-The Barlow typeface is under the SIL Open Font License (resources/fonts/OFL.txt).
+The Barlow and Google Sans Code typefaces are under the SIL Open Font License
+(resources/fonts/OFL.txt, resources/fonts/OFL-GoogleSansCode.txt).
+
+resources/js/Readability.js is Mozilla's Readability, under the Apache License,
+Version 2.0 (see the notice at the top of that file):
+Copyright (c) 2010 Arc90 Inc.

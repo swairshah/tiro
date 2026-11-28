@@ -1,103 +1,120 @@
-# <img src="assets/icon.png" width="32" alt="" align="top"> Tiro
+# <img src="assets/icon.png" width="34" alt="" align="top"> Tiro
 
-A little scribe by your cursor. Press right `⇧` + right `⌥` on whatever you're reading: Tiro takes a note that remembers the page, what you had selected, a picture of it, and when. Find it later on a calendar, by searching, or from the command line.
+**Notes on whatever you're reading, without leaving it.**
 
-Named after [Tiro](https://en.wikipedia.org/wiki/Marcus_Tullius_Tiro), Cicero's secretary, who took notes fast enough to need his own alphabet. Needs macOS 26.
+Press two keys over a web page, a paper, a terminal or a note in Obsidian, and Tiro starts a note about it. Highlight a sentence, point at a picture, talk if you'd rather not type. Tiro keeps the page, what you picked out of it and what you said, in the order it happened, and you find it again by day or by searching.
 
-![A day's notes as a timeline](assets/day.png)
+Named after [Tiro](https://en.wikipedia.org/wiki/Marcus_Tullius_Tiro), Cicero's secretary, who took notes fast enough to need his own alphabet.
 
-## Use
+![A day's notes in Tiro's library, one of them open](assets/library.png)
 
-- **Start:** press right `⇧` and right `⌥` together and let go. A line to write on unrolls from the drop.
-- **Add to it:** click back on the page and Tiro goes to wait at the side of the screen, following you to other screens and Spaces. Select something and press the keys again to add it, on that page or any other. Point at a picture and press the keys to add exactly that picture. Hold the keys and drag to add a part of the screen; while a note is open, `⌘⇧4` does the same, and so does `⌥4` unless Hearsay is taking dictation (Tiro takes it before macOS does, so screenshot apps like Fairy Cursor don't grab it). `⌘V` in the line adds a picture from the clipboard. Press the keys with nothing new selected, or click Tiro, to write more.
-- **Say it:** with [Hearsay](https://github.com/swairshah/hearsay) running, hold right `⌥` while a note is open and what you say goes into the note, even while you read in another app. Tiro listens at the side until you let go. `esc` takes it back like anything else.
-- **Save it:** press the keys twice, from anywhere, or `return` in the line (`⇧ return` starts another line).
-- **Take back the last thing:** `esc` within a few seconds of adding something. In the line, `esc` puts it away and Tiro waits at the side (with nothing in the note yet, there's no note). `⌘Z` undoes.
-- **Let go of all of it:** shake the cursor. It goes to the Trash; menu bar → Bring Back.
-- **Aim:** while the keys are down, the drop says which window it's about: the one under your cursor.
-- **Library:** menu bar → Open Tiro. Day, Month or All; `⌘F` to search; arrows to move; `return` to go back to the page, scrolled to what you selected.
+## Install
 
-Write `#tags` in the text. Search takes words, `"phrases"`, `-not`, `site:arxiv.org`, `app:Xcode`, `#tag`, `on:yesterday`, `since:7d`, `before:2026-11-01`, `has:quote`.
+```sh
+brew install --cask swairshah/tap/tiro
+```
 
-Hearsay's key is right `⌥` too. Pressing `⇧` first, or both within half a second, is Tiro's; holding `⌥` alone is Hearsay's. Turn off talking into notes in Settings to have Hearsay type at the cursor as usual.
+This also puts the `tiro` command on your path. Or download the latest `.dmg` from [Releases](https://github.com/swairshah/tiro/releases) and drag Tiro to Applications.
 
-Each web page a note was taken on is kept as an article too, cleaned up the way Firefox's Reader View does it ([Readability](https://github.com/mozilla/readability)), and shown under the note. Tiro reads it as the site serves it; for pages that need you signed in, turn on **Ask the browser for the page** in Settings.
+Tiro needs **macOS 26** (Tahoe). On first launch it asks for two permissions, and a short guide walks you through them:
 
-## What a note keeps
+- **Accessibility**, to hear its keys and read the page you're on
+- **Screen Recording**, to keep a picture of what you pick out
 
-What you typed, what was selected, the page's title and address, the site and what on it (`owner/repo PR #13`, `arXiv:1706.03762`), the app and window, a screenshot, any clips, the time, and (for searching) the page's text and the words read off the picture. With *Ask the browser for author and date* on, those too.
+Tiro lives in the menu bar as a little pencil. Click it to open your notes; right-click for the menu.
 
-A note can gather from several pages; each piece remembers its own.
+## Taking a note
 
-Some apps are read more closely, so there's more to find and a way back:
+Hold **right ⇧ and right ⌥** together and let go. A line unrolls by your cursor, already knowing the page you're on. Type a thought, or don't.
 
-| app | what's kept | goes back to |
+![Taking a note on a Wikipedia page](assets/taking.png)
+
+Click back on the page and the line folds away. Tiro waits at the edge of the screen, following you across screens and Spaces, while you gather more:
+
+| to | do this |
+|---|---|
+| add a **highlight** | select text, press the keys |
+| add a **picture** from the page | point at it, press the keys |
+| add a **part of the screen** | hold the keys and drag, or press **⌘⇧4** |
+| **talk** instead of typing | hold right **⌥** (with [Hearsay](https://github.com/swairshah/hearsay)) |
+| write more | press the keys with nothing selected, or click Tiro |
+| **save** it | press the keys **twice**, from anywhere |
+| take back the last thing | **esc**, right after adding it |
+| let go of all of it | **shake** the cursor (it's in the Trash if you change your mind) |
+
+A note can gather from several pages, apps and windows. Each part remembers where it came from.
+
+### Talking
+
+With [Hearsay](https://github.com/swairshah/hearsay) running, hold right ⌥ while a note is open and say what you think. Your words go into the note at the moment you said them, between the highlights and pictures around them, even while you keep reading in another app. A moment after you stop, what you said shows by the cursor, so you know it landed.
+
+![What you said, shown by the cursor](assets/talking.png)
+
+Screenshots you take with Hearsay while talking (⌥4) land in the note too, where you took them.
+
+## Reading it back
+
+Each note reads like the moment you took it: the page, what you highlighted, the pictures you picked and what you said, in order. Under each page is the article itself, cleaned up the way Firefox's Reader View does it, so you can read the source again without the clutter around it.
+
+<p align="center"><img src="assets/note.png" width="520" alt="A note: a highlight, a picture of a manuscript and what was said about it, with the page's article above"></p>
+
+- **By day:** a calendar and a timeline of the day, newest first.
+- **By searching:** `⌘F` finds words in what you wrote and said, what you highlighted, the pages, and the text inside pictures. Try `"exact phrase"`, `-without`, `site:arxiv.org`, `app:Xcode`, `#tag`, `since:7d`, `on:yesterday`, `has:quote`.
+- **Back to the source:** *Open page* takes you to the page, scrolled to what you highlighted, or to the folder, file or line you were in.
+- **Pictures:** click one to see it large, and select text in it as you would in Preview.
+- Make the note panel wider by dragging its edge, and the text bigger in Settings.
+
+Write `#tags` anywhere in a note. Put ```` ``` ```` around code and it's kept as code.
+
+## It knows your apps
+
+Tiro reads a little more from some apps, so there's more to find later and a way back:
+
+| app | it keeps | and goes back to |
 |---|---|---|
-| Ghostty, iTerm, Terminal, Rex, kitty, WezTerm, Warp… | directory, program and command in front, repository, branch, ssh host, tmux window | the folder |
-| Obsidian | note, vault, path, the note's text | the note |
-| VS Code, Cursor, Windsurf, Zed, Xcode… | file, line, repository, branch | the line |
-| Finder | folder, what's selected | the folder |
-| Slack, Discord | channel or person, workspace | the conversation's page, if the app says |
-| YouTube | how far in | that moment |
-| Preview and other document apps | file, page | the file |
+| Chrome, Safari, Arc, Firefox… | the page, its title, site and author, the article | the page, at what you highlighted |
+| Ghostty, Terminal, iTerm, kitty, WezTerm, Warp… | the folder, the command running, the git branch | the folder |
+| Obsidian | the note and its vault | the note |
+| VS Code, Cursor, Zed, Xcode… | the file and line, the branch | the line |
+| Finder, Preview | the folder or file, the page | the file |
+| Slack, Discord | the channel or person | the conversation |
+| YouTube | how far into the video | that moment |
 
-Anything that looks like a secret in a command line is masked, and environments are never read. Password managers are never pictured or read. Nothing leaves your Mac.
+## Your notes are yours
 
-## Files
-
-One folder per note, in `~/Tiro` unless you choose another. It's plain Markdown with front matter, so it works with Obsidian, git, grep, or anything else:
+Everything stays on your Mac. Each note is a folder of ordinary files in `~/Tiro` (or wherever you choose), so it works with Obsidian, git, Spotlight and backups:
 
 ```
-~/Tiro/2026-11-25/1432-k7h2mx9p/
-  note.md          what you wrote, and where
-  screenshot.jpg   the page
-  clip-1.png       what you drew around
-  page.txt         the page's text
-  screen.txt       the words on the picture
+~/Tiro/2026-11-28/0914-k7h2mx9p/
+  note.md        what you wrote and said, and where
+  clip-1.png     what you picked out
+  page.html      the page's article
 ```
 
-The search index (`~/Tiro/.tiro`) is only a cache; delete it any time.
+Password managers are never read or pictured, and anything that looks like a secret in a terminal is masked. Tiro's own windows never show up in screenshots.
 
-## Command line
+## For AI agents
 
-Settings → Command line → Install, or link it yourself: `ln -s /Applications/Tiro.app/Contents/Resources/bin/tiro /opt/homebrew/bin/tiro`
+Tiro comes with a `tiro` command (installed by Homebrew, or Settings → Command line → Install), so Claude, Codex and other agents can search what you've read and noted:
 
 ```sh
-tiro search "layer norm"                # best match first
-tiro search 'attention site:arxiv.org since:30d' --json
-tiro day yesterday                      # a day as Markdown
-tiro page https://arxiv.org/abs/1706.03762
-tiro show latest --page                 # with the text of the page
-tiro screenshot latest                  # path of the picture
-tiro add "a thought" --url https://… --tag idea
-tiro open k7h2                          # show it in the app
+tiro search "layer norm since:30d" --json
+tiro day yesterday
+tiro show latest --page
 ```
 
-It reads the files directly, so the app needn't be running. `--json` works on everything that lists. `tiro skill` prints instructions for an AI agent: `mkdir -p ~/.claude/skills/tiro && tiro skill > ~/.claude/skills/tiro/SKILL.md`
+`tiro skill` prints instructions an agent can follow: `mkdir -p ~/.claude/skills/tiro && tiro skill > ~/.claude/skills/tiro/SKILL.md`
 
-## Build
-
-Xcode 26, or just its command line tools.
+## Building from source
 
 ```sh
-scripts/bundle.sh --install   # build, copy to /Applications, launch
-scripts/bundle.sh --run       # build and launch from build/
+git clone https://github.com/swairshah/tiro && cd tiro
+scripts/bundle.sh --install   # build, copy to /Applications, open
 scripts/test.sh
 ```
 
-Then allow **Accessibility** and **Screen Recording** when the guide asks, and reopen Tiro. It's signed with your Apple Development certificate if you have one, so macOS remembers across rebuilds.
+Needs Xcode 26 (or its command line tools). The code is in `sources/core` (notes, files, search; tested), `sources/app` (the app) and `sources/cli` (the `tiro` command).
 
-```
-sources/
-  core/   notes, files, search, page parsing, the key gesture (no AppKit, tested)
-  app/    mascot, capture, interpreters (one per family of apps), composer, library, windows
-  cli/    the tiro command
-```
+## Credits
 
-To teach Tiro another app, write an `Interpreter` in `sources/app/interpreters` and list it in `Interpreters.all`; put parsing that can be tested without the app in `sources/core/Interpretation.swift`.
-
-`TIRO_HOME=/some/folder` uses another library. `TIRO_DEBUG=1` logs. `TIRO_DEMO=month` (or `search:words`, `note:<id>`, `settings`, …) shows one view without taking over.
-
-## License
-
-MIT. The look, and parts of the interface code, come from [Fairy Cursor](https://github.com/Rrrima/fairy-cursor) by Rima Cao (MIT); see [LICENSE](LICENSE). Barlow is under the SIL Open Font License.
+MIT licensed. Tiro's look, and parts of its interface, come from [Fairy Cursor](https://github.com/Rrrima/fairy-cursor) by Rima Cao (MIT). Articles are cleaned up with Mozilla's [Readability](https://github.com/mozilla/readability) (Apache 2.0). Set in [Barlow](https://github.com/jpt/barlow) and [Google Sans Code](https://github.com/googlefonts/googlesans-code) (SIL Open Font License). See [LICENSE](LICENSE).
