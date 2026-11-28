@@ -107,7 +107,8 @@ struct DetailView: View {
                                         .resizable()
                                         .interpolation(.high)
                                         .aspectRatio(contentMode: .fit)
-                                        .frame(maxHeight: 240)
+                                        // As wide as its shape allows at that height, and no wider.
+                                        .frame(maxWidth: 240 * image.size.width / max(1, image.size.height), maxHeight: 240)
                                         .sheet(radius: 8, edge: 2.5)
                                 }
                             }
