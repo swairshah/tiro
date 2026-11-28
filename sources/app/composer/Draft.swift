@@ -196,6 +196,12 @@ final class Draft: ObservableObject {
         }
     }
 
+    /// A place already known, without a window to read (the README's pictures).
+    func pickUp(_ source: NoteSource, quote: String? = nil) {
+        gathering.add(Capture(source: source, quote: quote))
+        changed()
+    }
+
     /// A picture from the clipboard.
     func paste(_ image: CGImage) {
         let source = captures.last?.source ?? .desktop

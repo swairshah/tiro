@@ -399,6 +399,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "selftest": selfTest(pictures: argument)
         case "hearsay": hearsayTest()
         case "timeline": timelineSample(picture: argument)
+        case "showcase":
+            guard let out = ProcessInfo.processInfo.environment["TIRO_OUT"] else { exit(2) }
+            Task {
+                await Showcase(keeper: keeper, model: model, out: URL(fileURLWithPath: out)).run()
+                exit(0)
+            }
         case "render":
             // A note already in the library (TIRO_HOME), drawn into TIRO_OUT as the library shows it.
             guard let note = keeper.note(argument), let out = ProcessInfo.processInfo.environment["TIRO_OUT"] else { exit(2) }
