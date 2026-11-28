@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 source scripts/env.sh
 
 MODE="${1:-}"
-APP="build/Tiro.app"
+APP="${APP:-build/Tiro.app}"
 
 for product in TiroApp tiro; do
   LOG="$(swift build -c release --product "$product" 2>&1)" || { echo "$LOG" | grep -E "error:" | sort -u; echo "build failed"; exit 1; }
